@@ -107,7 +107,9 @@ script:
     then:
       - script.execute: security_on_sleep
       - lambda: id(is_sleeping)=true;
-      - component.suspend: touch_panel
+      - lambda: |-
+          if (!id(touch_panel)->write_byte(0xA5, 0x03))
+            ESP_LOGW("touch_power", "FT6336 进入 hibernate 失败");
       - lvgl.pause:
           show_snow: false
           lvgl_id: lvgl_1
@@ -129,17 +131,29 @@ script:
       # normalize main loop
       - lambda: App.set_loop_interval(16);
       - lambda: id(is_sleeping)=false;
-      # sleep out
-      - component.resume: touch_panel
       - lvgl.resume:
           lvgl_id: lvgl_1
+      # touch on
+      - lambda: id(touch_rst)->digital_write(false);
+      # sleep out
       - lambda: id(watchface)->set_command(0x11);
+      - delay: 6ms                 # 手册要求 Trst >= 5ms
+      - lambda: id(touch_rst)->digital_write(true);
       - script.execute: security_after_wakeup
       - light.turn_on:
           id: backlight
-          transition_length: 0.2s
+          transition_length: 0.3s
       # display on
       - lambda: id(watchface)->set_command(0x29);
+      - delay: 300ms
+      # RSTN 是复位不是"退出休眠"，寄存器全回默认值，必须重配
+      - lambda: |-
+          auto *t = id(touch_panel);
+          t->write_byte(0x00, 0x00);   // DEVICE_MODE = working
+          t->write_byte(0x80, 22);     // THRESHHOLD（组件默认 22）
+          t->write_byte(0x88, 0x0E);   // TOUCHRATE_ACTIVE
+          uint8_t id_v = 0;
+          if (t->read_byte(0xA3, &id_v)) ESP_LOGI("touch_power", "chipid %u", id_v);
 
   - id: sdcard_init
     mode: single
