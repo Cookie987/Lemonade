@@ -1153,25 +1153,31 @@ script:
             lv_label_set_text(iname, installed[i].second.c_str());
             lv_obj_set_style_text_color(iname, lv_color_hex(0x1f1f1f), 0);
             lv_obj_align(iname, LV_ALIGN_LEFT_MID, 12, 0);
-            lv_obj_set_width(iname, 170);
+            lv_obj_set_width(iname, 145);
             lv_label_set_long_mode(iname, LV_LABEL_LONG_DOT);
 
             // 两个小按钮共用一套回调构造：action = "clear" / "uninstall"
+            // 「清除数据」不可恢复，用红色警告样式；「卸载」保留数据，是普通操作。
+            // 右边距从右往左排：清除数据(72) 6px 间距 卸载(52)，合计占 138。
             const char *actions[] = {"clear", "uninstall"};
-            const char *labels[] = {"数据", "卸载"};
+            const char *labels[] = {"清除数据", "卸载"};
+            const int32_t widths[] = {72, 52};
+            const int32_t x_ofs[] = {-8, -86};  // 相对右边界
             for (int a = 0; a < 2; a++) {
+              const bool danger = (a == 0);
               lv_obj_t *btn = lv_obj_create(row);
-              lv_obj_set_size(btn, 44, 24);
-              lv_obj_align(btn, LV_ALIGN_RIGHT_MID, -8 - a * 50, 0);
+              lv_obj_set_size(btn, widths[a], 24);
+              lv_obj_align(btn, LV_ALIGN_RIGHT_MID, x_ofs[a], 0);
               lv_obj_set_style_radius(btn, 6, 0);
-              lv_obj_set_style_bg_color(btn, a == 0 ? lv_color_hex(0xeef1f4) : lv_color_hex(0xfdebec), 0);
+              lv_obj_set_style_bg_color(btn, danger ? lv_color_hex(0xfdebec) : lv_color_hex(0xeef1f4), 0);
               lv_obj_set_style_bg_opa(btn, LV_OPA_COVER, 0);
               lv_obj_set_style_border_width(btn, 0, 0);
               lv_obj_set_style_shadow_width(btn, 0, 0);
+              lv_obj_set_style_pad_all(btn, 0, 0);
               lv_obj_clear_flag(btn, LV_OBJ_FLAG_SCROLLABLE);
               lv_obj_t *blbl = lv_label_create(btn);
               lv_label_set_text(blbl, labels[a]);
-              lv_obj_set_style_text_color(blbl, a == 0 ? lv_color_hex(0x565b63) : lv_color_hex(0xe5484d), 0);
+              lv_obj_set_style_text_color(blbl, danger ? lv_color_hex(0xe5484d) : lv_color_hex(0x565b63), 0);
               lv_obj_center(blbl);
 
               // (action, app_id) 成对挂在 user_data 上，随按钮释放

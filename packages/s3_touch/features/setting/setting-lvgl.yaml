@@ -2371,8 +2371,9 @@ lvgl:
                           animation: MOVE_LEFT
                           time: 200ms
                   widgets:
+                    # 应用管理只是普通入口（具体操作在子页里逐项确认），不用危险样式
                     - label:
-                        styles: [setting_danger_text]
+                        styles: [setting_title]
                         align: LEFT_MID
                         x: 12
                         text: "应用管理"
@@ -2440,15 +2441,10 @@ lvgl:
             scroll_dir: VER
             scrollbar_mode: AUTO
             widgets:
-              - label:
-                  styles: [setting_hint]
-                  x: 16
-                  y: 10
-                  text: "卸载不会删除应用数据"
               - obj:
                   id: obj_app_manage_list
                   x: 8
-                  y: 34
+                  y: 8
                   width: 304
                   height: 44
                   styles: [setting_card]
