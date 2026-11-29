@@ -2088,47 +2088,84 @@ lvgl:
             back: true
             action: 0
         - lambda: |
+            auto format_storage_size = [](double bytes, char *buf, size_t size) {
+                static const char *units[] = {
+                    "B", "KiB", "MiB", "GiB", "TiB"
+                };
+
+                int unit = 0;
+
+                while (bytes >= 1024.0 && unit < 4) {
+                    bytes /= 1024.0;
+                    unit++;
+                }
+
+                if (unit == 0)
+                    snprintf(buf, size, "%.0f %s", bytes, units[unit]);
+                else
+                    snprintf(buf, size, "%.1f %s", bytes, units[unit]);
+            };
             size_t total = 0, used = 0;
             esp_err_t ret = esp_littlefs_info("littlefs", &total, &used);
+
             char buf[64];
+            char used_buf[24];
+            char total_buf[24];
+            char free_buf[24];
+
             if (ret != ESP_OK)
             {
-              lv_label_set_text(id(lbl_littlefs_summary), "无法读取");
-              snprintf(buf, sizeof(buf), "%s", esp_err_to_name(ret));
-              lv_label_set_text(id(lbl_littlefs_free), buf);
-              lv_bar_set_value(id(bar_littlefs), 0, LV_ANIM_OFF);
+                lv_label_set_text(id(lbl_littlefs_summary), "无法读取");
+                snprintf(buf, sizeof(buf), "%s", esp_err_to_name(ret));
+                lv_label_set_text(id(lbl_littlefs_free), buf);
+                lv_bar_set_value(id(bar_littlefs), 0, LV_ANIM_OFF);
             }
             else
             {
-              int pct = total > 0 ? (int)(used * 100 / total) : 0;
-              snprintf(buf, sizeof(buf), "%.1f MB / %.1f MB",
-                       used / 1048576.0f, total / 1048576.0f);
-              lv_label_set_text(id(lbl_littlefs_summary), buf);
-              snprintf(buf, sizeof(buf), "剩余 %.1f MB 可用",
-                       (total - used) / 1048576.0f);
-              lv_label_set_text(id(lbl_littlefs_free), buf);
-              lv_bar_set_value(id(bar_littlefs), pct, LV_ANIM_OFF);
+                int pct = total > 0 ? (int)(used * 100 / total) : 0;
+
+                format_storage_size(used, used_buf, sizeof(used_buf));
+                format_storage_size(total, total_buf, sizeof(total_buf));
+
+                snprintf(buf, sizeof(buf), "%s / %s", used_buf, total_buf);
+                lv_label_set_text(id(lbl_littlefs_summary), buf);
+
+                format_storage_size(total - used, free_buf, sizeof(free_buf));
+                snprintf(buf, sizeof(buf), "剩余 %s 可用", free_buf);
+                lv_label_set_text(id(lbl_littlefs_free), buf);
+
+                lv_bar_set_value(id(bar_littlefs), pct, LV_ANIM_OFF);
             }
 
             float sd_free = id(sd_free_space).state;
             float sd_used = id(sd_used_space).state;
             float sd_total = sd_free + sd_used;
+
             if (!(sd_total > 0.0f))
             {
-              lv_label_set_text(id(lbl_sd_summary), "未检测到 SD 卡");
-              lv_label_set_text(id(lbl_sd_free), "插入存储卡后可查看容量");
-              lv_bar_set_value(id(bar_sd), 0, LV_ANIM_OFF);
+                lv_label_set_text(id(lbl_sd_summary), "未检测到 SD 卡");
+                lv_label_set_text(id(lbl_sd_free), "插入 SD 卡后可查看容量");
+                lv_bar_set_value(id(bar_sd), 0, LV_ANIM_OFF);
             }
             else
             {
-              int pct = (int)(sd_used * 100.0f / sd_total + 0.5f);
-              snprintf(buf, sizeof(buf), "%.1f GB / %.1f GB",
-                       sd_used / 1073741824.0f, sd_total / 1073741824.0f);
-              lv_label_set_text(id(lbl_sd_summary), buf);
-              snprintf(buf, sizeof(buf), "剩余 %.1f GB 可用",
-                       sd_free / 1073741824.0f);
-              lv_label_set_text(id(lbl_sd_free), buf);
-              lv_bar_set_value(id(bar_sd), pct, LV_ANIM_OFF);
+                int pct = (int)(sd_used * 100.0f / sd_total + 0.5f);
+
+                char used_buf[24];
+                char total_buf[24];
+                char free_buf[24];
+
+                format_storage_size(sd_used, used_buf, sizeof(used_buf));
+                format_storage_size(sd_total, total_buf, sizeof(total_buf));
+
+                snprintf(buf, sizeof(buf), "%s / %s", used_buf, total_buf);
+                lv_label_set_text(id(lbl_sd_summary), buf);
+
+                format_storage_size(sd_free, free_buf, sizeof(free_buf));
+                snprintf(buf, sizeof(buf), "剩余 %s 可用", free_buf);
+                lv_label_set_text(id(lbl_sd_free), buf);
+
+                lv_bar_set_value(id(bar_sd), pct, LV_ANIM_OFF);
             }
       widgets:
         - obj:
