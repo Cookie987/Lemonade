@@ -455,7 +455,7 @@ lvgl:
                               styles: [setting_title]
                               align: LEFT_MID
                               x: 32
-                              text: "运行中的应用"
+                              text: "Lua Apps"
                           - label:
                               id: lbl_menu_lua_apps_value
                               styles: [setting_value]
@@ -2227,14 +2227,14 @@ lvgl:
                   text: "剩余 --"
 
     # ════════════════════════════════════════════════════════════════════
-    # 运行中的应用（Lua）
+    # Lua Apps（Lua）
     # ════════════════════════════════════════════════════════════════════
     - id: system_setting_lua_apps_page
       skip: true
       on_load:
         - script.execute:
             id: statusbar_enter
-            title: "运行中的应用"
+            title: "Lua Apps"
             back: true
             action: 4
         - script.execute: render_lua_apps_page
@@ -2336,13 +2336,13 @@ lvgl:
                         y: 38
                         text: "--"
 
-              # ── 运行中的应用 ──
+              # ── Lua Apps ──
               - label:
                   id: lbl_lua_apps_group
                   styles: [setting_group]
                   x: 16
                   y: 152
-                  text: "运行中的应用"
+                  text: "Lua Apps"
               - obj:
                   id: obj_lua_apps_list
                   x: 8
@@ -2350,7 +2350,7 @@ lvgl:
                   width: 304
                   height: 44
                   styles: [setting_card]
-                  # 行和「当前没有运行中的应用」提示都由 render_lua_apps_page 动态建，
+                  # 行和「当前没有Lua Apps」提示都由 render_lua_apps_page 动态建，
                   # 不要在这里声明子控件：lv_obj_clean 会把它们删掉，留下的 id 是悬空的。
 
               # ── 应用管理入口（已安装应用的卸载 / 清除数据在独立子页） ──
@@ -2487,10 +2487,6 @@ lvgl:
             pad_all: 4
             pad_row: 2
             scrollbar_mode: AUTO
-            items:
-              - text: "加载中……"
-                id: btn_list_scanned_wifi_loading
-                list_button: {}
         - button:
             id: btn_clear_network
             x: 8

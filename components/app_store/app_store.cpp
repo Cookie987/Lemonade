@@ -1327,9 +1327,13 @@ bool AppStore::parse_index_document_(const std::string &body, std::vector<Remote
 
   for (JsonObject app : doc["apps"].as<JsonArray>()) {
     bool platform_ok = true;
-    if (app["platform"].is<JsonArray>()) {
+    // Hold the array instead of ranging over the MemberProxy temporary: iterating
+    // `app["platform"].as<JsonArray>()` directly trips -Wdangling-reference, since the
+    // view is built from a temporary.
+    JsonArray platforms = app["platform"].as<JsonArray>();
+    if (!platforms.isNull()) {
       platform_ok = false;
-      for (JsonVariant v : app["platform"].as<JsonArray>()) {
+      for (JsonVariant v : platforms) {
         const char *p = v.as<const char *>();
         if (p != nullptr && this->platform_ == p) {
           platform_ok = true;

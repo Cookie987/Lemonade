@@ -239,7 +239,6 @@ lvgl:
                       height: 145
                       pad_all: 0
                       scroll_dir: "VER"
-                      items:
                   - obj:
                       id: obj_message_public_input_bg
                       align: BOTTOM_MID
@@ -494,7 +493,6 @@ lvgl:
                   height: 178
                   pad_all: 0
                   scroll_dir: "VER"
-                  items:
               - obj:
                   id: obj_message_friend_input_bg
                   align: BOTTOM_MID

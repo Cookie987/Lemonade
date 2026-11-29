@@ -102,7 +102,6 @@ async def to_code(config):
         cg.add_define("LEMONADE_VERSION", f"\"{lemonade_ver}\"")
 
     component_dir = Path(__file__).resolve().parent
-    cg.add_build_flag(f"-I{component_dir}")
 
 
 LUA_RUN_FILE_ACTION_SCHEMA = cv.Schema(

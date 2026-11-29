@@ -516,6 +516,10 @@ script:
               return;
             }
           }
+          if (active == id(system_setting_app_manage_page)->obj) {
+            show(id(system_setting_lua_apps_page)->index);
+            return;
+          }
           if (active == id(system_setting_power_page)->obj ||
               active == id(system_setting_display_page)->obj ||
               active == id(system_setting_sound_page)->obj ||

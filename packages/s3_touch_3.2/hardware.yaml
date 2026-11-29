@@ -76,7 +76,9 @@ spi:
 
 switch:
   - platform: gpio
-    pin: GPIO40
+    pin:
+      number: GPIO40
+      hold_state: true
     id: acc
     restore_mode: ALWAYS_ON
 
@@ -95,7 +97,9 @@ switch:
 
 output:
   - platform: ledc
-    pin: GPIO8
+    pin:
+      number: GPIO8
+      hold_state: true
     id: backlight_pin
     frequency: 3840
     channel: 0

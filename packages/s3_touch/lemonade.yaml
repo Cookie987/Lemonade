@@ -1,10 +1,10 @@
 esphome:
   name: "${lemonade_device_name}"
   friendly_name: ${lemonade_device_friendly_name}
-  # build_flags:
-  #   - -DLV_USE_SYSMON=1
-  #   - -DLV_USE_PERF_MONITOR=1
-  #   - -DLV_USE_OBSERVER=1
+  build_flags:
+    - -DLV_USE_SYSMON=1
+    - -DLV_USE_PERF_MONITOR=1
+    - -DLV_USE_OBSERVER=1
   platformio_options:
     upload_speed: 1152000
     # JPEGDEC 的 library.properties 里有 depends=bb_spi_lcd，
@@ -188,8 +188,6 @@ esp32:
       enable_idf_experimental_features: true
       loop_task_stack_size: 16384
     sdkconfig_options:
-      CONFIG_ESPTOOLPY_FLASHFREQ: '120m'
-      CONFIG_ESPTOOLPY_FLASHMODE: 'qio'
       CONFIG_FATFS_API_ENCODING_UTF_8: y
       CONFIG_PM_ENABLE: y
       CONFIG_PM_DFS_INIT_AUTO: y

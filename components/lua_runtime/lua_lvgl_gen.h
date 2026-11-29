@@ -2,6 +2,19 @@
 #pragma once
 #ifdef LUA_LVGL_IMPL
 
+// lv_color32_t 是结构体，Lua 侧统一用 0xRRGGBBAA 整数传递
+static lv_color32_t lvgl_color32_from_u32(uint32_t v) {
+  lv_color32_t c;
+  c.blue = (uint8_t) (v & 0xFF);
+  c.green = (uint8_t) ((v >> 8) & 0xFF);
+  c.red = (uint8_t) ((v >> 16) & 0xFF);
+  c.alpha = (uint8_t) ((v >> 24) & 0xFF);
+  return c;
+}
+static uint32_t lvgl_color32_to_u32(lv_color32_t c) {
+  return ((uint32_t) c.alpha << 24) | ((uint32_t) c.red << 16) | ((uint32_t) c.green << 8) | (uint32_t) c.blue;
+}
+
 static int l_obj_create(lua_State *L) {
   lv_obj_t * a0_parent = (lv_obj_t *) check_obj(L, 1);
   if (a0_parent == nullptr) {
@@ -311,6 +324,1232 @@ static int l_obj_is_valid(lua_State *L) {
   bool res = lvgl_call_ret([=]() -> bool { return lv_obj_is_valid(a0_obj); });
   lua_pushboolean(L, res);
   return 1;
+}
+
+static int l_obj_set_flag(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  lv_obj_flag_t a1_f = (lv_obj_flag_t) luaL_checkinteger(L, 2);
+  bool a2_v = (bool) lua_toboolean(L, 3);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_obj_set_flag(a0_obj, a1_f, a2_v); });
+  return 0;
+}
+
+static int l_obj_set_hidden(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  bool a1_en = (bool) lua_toboolean(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_obj_set_hidden(a0_obj, a1_en); });
+  return 0;
+}
+
+static int l_obj_set_clickable(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  bool a1_en = (bool) lua_toboolean(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_obj_set_clickable(a0_obj, a1_en); });
+  return 0;
+}
+
+static int l_obj_set_click_focusable(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  bool a1_en = (bool) lua_toboolean(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_obj_set_click_focusable(a0_obj, a1_en); });
+  return 0;
+}
+
+static int l_obj_set_checkable(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  bool a1_en = (bool) lua_toboolean(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_obj_set_checkable(a0_obj, a1_en); });
+  return 0;
+}
+
+static int l_obj_set_scrollable(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  bool a1_en = (bool) lua_toboolean(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_obj_set_scrollable(a0_obj, a1_en); });
+  return 0;
+}
+
+static int l_obj_set_scroll_elastic(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  bool a1_en = (bool) lua_toboolean(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_obj_set_scroll_elastic(a0_obj, a1_en); });
+  return 0;
+}
+
+static int l_obj_set_scroll_momentum(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  bool a1_en = (bool) lua_toboolean(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_obj_set_scroll_momentum(a0_obj, a1_en); });
+  return 0;
+}
+
+static int l_obj_set_scroll_one(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  bool a1_en = (bool) lua_toboolean(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_obj_set_scroll_one(a0_obj, a1_en); });
+  return 0;
+}
+
+static int l_obj_set_scroll_chain(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  bool a1_en = (bool) lua_toboolean(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_obj_set_scroll_chain(a0_obj, a1_en); });
+  return 0;
+}
+
+static int l_obj_set_scroll_chain_hor(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  bool a1_en = (bool) lua_toboolean(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_obj_set_scroll_chain_hor(a0_obj, a1_en); });
+  return 0;
+}
+
+static int l_obj_set_scroll_chain_ver(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  bool a1_en = (bool) lua_toboolean(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_obj_set_scroll_chain_ver(a0_obj, a1_en); });
+  return 0;
+}
+
+static int l_obj_set_scroll_on_focus(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  bool a1_en = (bool) lua_toboolean(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_obj_set_scroll_on_focus(a0_obj, a1_en); });
+  return 0;
+}
+
+static int l_obj_set_scroll_with_arrow(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  bool a1_en = (bool) lua_toboolean(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_obj_set_scroll_with_arrow(a0_obj, a1_en); });
+  return 0;
+}
+
+static int l_obj_set_snappable(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  bool a1_en = (bool) lua_toboolean(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_obj_set_snappable(a0_obj, a1_en); });
+  return 0;
+}
+
+static int l_obj_set_press_lock(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  bool a1_en = (bool) lua_toboolean(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_obj_set_press_lock(a0_obj, a1_en); });
+  return 0;
+}
+
+static int l_obj_set_event_bubble(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  bool a1_en = (bool) lua_toboolean(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_obj_set_event_bubble(a0_obj, a1_en); });
+  return 0;
+}
+
+static int l_obj_set_gesture_bubble(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  bool a1_en = (bool) lua_toboolean(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_obj_set_gesture_bubble(a0_obj, a1_en); });
+  return 0;
+}
+
+static int l_obj_set_adv_hittest(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  bool a1_en = (bool) lua_toboolean(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_obj_set_adv_hittest(a0_obj, a1_en); });
+  return 0;
+}
+
+static int l_obj_set_layout(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  uint32_t a1_layout = (uint32_t) luaL_checkinteger(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_obj_set_layout(a0_obj, a1_layout); });
+  return 0;
+}
+
+static int l_obj_set_flex_align(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  lv_flex_align_t a1_main_place = (lv_flex_align_t) luaL_checkinteger(L, 2);
+  lv_flex_align_t a2_cross_place = (lv_flex_align_t) luaL_checkinteger(L, 3);
+  lv_flex_align_t a3_track_cross_place = (lv_flex_align_t) luaL_checkinteger(L, 4);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_obj_set_flex_align(a0_obj, a1_main_place, a2_cross_place, a3_track_cross_place); });
+  return 0;
+}
+
+static int l_obj_set_flex_flow(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  lv_flex_flow_t a1_flow = (lv_flex_flow_t) luaL_checkinteger(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_obj_set_flex_flow(a0_obj, a1_flow); });
+  return 0;
+}
+
+static int l_obj_set_flex_grow(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  uint8_t a1_grow = (uint8_t) luaL_checkinteger(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_obj_set_flex_grow(a0_obj, a1_grow); });
+  return 0;
+}
+
+static int l_obj_set_grid_dsc_array(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  const int32_t * a1_col_dsc = (const int32_t *) lua_touserdata(L, 2);
+  const int32_t * a2_row_dsc = (const int32_t *) lua_touserdata(L, 3);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_obj_set_grid_dsc_array(a0_obj, a1_col_dsc, a2_row_dsc); });
+  return 0;
+}
+
+static int l_obj_set_grid_align(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  lv_grid_align_t a1_column_align = (lv_grid_align_t) luaL_checkinteger(L, 2);
+  lv_grid_align_t a2_row_align = (lv_grid_align_t) luaL_checkinteger(L, 3);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_obj_set_grid_align(a0_obj, a1_column_align, a2_row_align); });
+  return 0;
+}
+
+static int l_obj_set_grid_cell(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  lv_grid_align_t a1_column_align = (lv_grid_align_t) luaL_checkinteger(L, 2);
+  int32_t a2_col_pos = (int32_t) luaL_checkinteger(L, 3);
+  int32_t a3_col_span = (int32_t) luaL_checkinteger(L, 4);
+  lv_grid_align_t a4_row_align = (lv_grid_align_t) luaL_checkinteger(L, 5);
+  int32_t a5_row_pos = (int32_t) luaL_checkinteger(L, 6);
+  int32_t a6_row_span = (int32_t) luaL_checkinteger(L, 7);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_obj_set_grid_cell(a0_obj, a1_column_align, a2_col_pos, a3_col_span, a4_row_align, a5_row_pos, a6_row_span); });
+  return 0;
+}
+
+static int l_grid_init(lua_State *L) {
+  lvgl_call_void([=]() { lv_grid_init(); });
+  return 0;
+}
+
+static int l_grid_fr(lua_State *L) {
+  uint8_t a0_x = (uint8_t) luaL_checkinteger(L, 1);
+  int32_t res = lvgl_call_ret([=]() -> int32_t { return lv_grid_fr(a0_x); });
+  lua_pushinteger(L, (lua_Integer) res);
+  return 1;
+}
+
+static int l_obj_set_ignore_layout(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  bool a1_en = (bool) lua_toboolean(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_obj_set_ignore_layout(a0_obj, a1_en); });
+  return 0;
+}
+
+static int l_obj_set_floating(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  bool a1_en = (bool) lua_toboolean(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_obj_set_floating(a0_obj, a1_en); });
+  return 0;
+}
+
+static int l_obj_set_flex_in_new_track(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  bool a1_en = (bool) lua_toboolean(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_obj_set_flex_in_new_track(a0_obj, a1_en); });
+  return 0;
+}
+
+static int l_obj_set_send_draw_task_events(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  bool a1_en = (bool) lua_toboolean(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_obj_set_send_draw_task_events(a0_obj, a1_en); });
+  return 0;
+}
+
+static int l_obj_set_overflow_visible(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  bool a1_en = (bool) lua_toboolean(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_obj_set_overflow_visible(a0_obj, a1_en); });
+  return 0;
+}
+
+static int l_obj_set_event_trickle(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  bool a1_en = (bool) lua_toboolean(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_obj_set_event_trickle(a0_obj, a1_en); });
+  return 0;
+}
+
+static int l_obj_set_state_trickle(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  bool a1_en = (bool) lua_toboolean(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_obj_set_state_trickle(a0_obj, a1_en); });
+  return 0;
+}
+
+static int l_obj_set_radio_button(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  bool a1_en = (bool) lua_toboolean(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_obj_set_radio_button(a0_obj, a1_en); });
+  return 0;
+}
+
+static int l_obj_set_state(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  lv_state_t a1_state = (lv_state_t) luaL_checkinteger(L, 2);
+  bool a2_v = (bool) lua_toboolean(L, 3);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_obj_set_state(a0_obj, a1_state, a2_v); });
+  return 0;
+}
+
+static int l_obj_set_alt(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  bool a1_en = (bool) lua_toboolean(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_obj_set_alt(a0_obj, a1_en); });
+  return 0;
+}
+
+static int l_obj_set_checked(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  bool a1_en = (bool) lua_toboolean(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_obj_set_checked(a0_obj, a1_en); });
+  return 0;
+}
+
+static int l_obj_set_focused(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  bool a1_en = (bool) lua_toboolean(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_obj_set_focused(a0_obj, a1_en); });
+  return 0;
+}
+
+static int l_obj_set_focus_key(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  bool a1_en = (bool) lua_toboolean(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_obj_set_focus_key(a0_obj, a1_en); });
+  return 0;
+}
+
+static int l_obj_set_edited(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  bool a1_en = (bool) lua_toboolean(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_obj_set_edited(a0_obj, a1_en); });
+  return 0;
+}
+
+static int l_obj_set_hovered(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  bool a1_en = (bool) lua_toboolean(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_obj_set_hovered(a0_obj, a1_en); });
+  return 0;
+}
+
+static int l_obj_set_pressed(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  bool a1_en = (bool) lua_toboolean(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_obj_set_pressed(a0_obj, a1_en); });
+  return 0;
+}
+
+static int l_obj_set_scrolled(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  bool a1_en = (bool) lua_toboolean(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_obj_set_scrolled(a0_obj, a1_en); });
+  return 0;
+}
+
+static int l_obj_set_disabled(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  bool a1_en = (bool) lua_toboolean(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_obj_set_disabled(a0_obj, a1_en); });
+  return 0;
+}
+
+static int l_obj_set_state_user_1(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  bool a1_en = (bool) lua_toboolean(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_obj_set_state_user_1(a0_obj, a1_en); });
+  return 0;
+}
+
+static int l_obj_set_state_user_2(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  bool a1_en = (bool) lua_toboolean(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_obj_set_state_user_2(a0_obj, a1_en); });
+  return 0;
+}
+
+static int l_obj_set_state_user_3(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  bool a1_en = (bool) lua_toboolean(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_obj_set_state_user_3(a0_obj, a1_en); });
+  return 0;
+}
+
+static int l_obj_set_state_user_4(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  bool a1_en = (bool) lua_toboolean(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_obj_set_state_user_4(a0_obj, a1_en); });
+  return 0;
+}
+
+static int l_obj_remove_state(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  lv_state_t a1_state = (lv_state_t) luaL_checkinteger(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_obj_remove_state(a0_obj, a1_state); });
+  return 0;
+}
+
+static int l_obj_set_user_data(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  void * a1_user_data = nullptr;
+  if (lua_isstring(L, 2)) {
+    a1_user_data = (void *) lua_tostring(L, 2);
+  } else if (lua_islightuserdata(L, 2)) {
+    a1_user_data = lua_touserdata(L, 2);
+  }
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_obj_set_user_data(a0_obj, a1_user_data); });
+  return 0;
+}
+
+static int l_obj_get_user_data(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  void * res = lvgl_call_ret([=]() -> void * { return lv_obj_get_user_data(a0_obj); });
+  if (res) {
+    lua_pushlightuserdata(L, (void *) res);
+  } else {
+    lua_pushnil(L);
+  }
+  return 1;
+}
+
+static int l_obj_set_user_flag(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  uint32_t a1_bit = (uint32_t) luaL_checkinteger(L, 2);
+  bool a2_v = (bool) lua_toboolean(L, 3);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_obj_set_user_flag(a0_obj, a1_bit, a2_v); });
+  return 0;
+}
+
+static int l_obj_get_user_flag(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  uint32_t a1_bit = (uint32_t) luaL_checkinteger(L, 2);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  bool res = lvgl_call_ret([=]() -> bool { return lv_obj_get_user_flag(a0_obj, a1_bit); });
+  lua_pushboolean(L, res);
+  return 1;
+}
+
+static int l_obj_set_id(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  void * a1_id = nullptr;
+  if (lua_isstring(L, 2)) {
+    a1_id = (void *) lua_tostring(L, 2);
+  } else if (lua_islightuserdata(L, 2)) {
+    a1_id = lua_touserdata(L, 2);
+  }
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_obj_set_id(a0_obj, a1_id); });
+  return 0;
+}
+
+static int l_obj_get_id(lua_State *L) {
+  const lv_obj_t * a0_obj = (const lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  void * res = lvgl_call_ret([=]() -> void * { return lv_obj_get_id(a0_obj); });
+  if (res) {
+    lua_pushlightuserdata(L, (void *) res);
+  } else {
+    lua_pushnil(L);
+  }
+  return 1;
+}
+
+static int l_obj_assign_id(lua_State *L) {
+  const lv_obj_class_t * a0_class_p = (const lv_obj_class_t *) lua_touserdata(L, 1);
+  lv_obj_t * a1_obj = (lv_obj_t *) check_obj(L, 2);
+  if (a1_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_obj_assign_id(a0_class_p, a1_obj); });
+  return 0;
+}
+
+static int l_obj_free_id(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_obj_free_id(a0_obj); });
+  return 0;
+}
+
+static int l_obj_id_compare(lua_State *L) {
+  const void * a0_id1 = nullptr;
+  if (lua_isstring(L, 1)) {
+    a0_id1 = (const void *) lua_tostring(L, 1);
+  } else if (lua_islightuserdata(L, 1)) {
+    a0_id1 = lua_touserdata(L, 1);
+  }
+  const void * a1_id2 = nullptr;
+  if (lua_isstring(L, 2)) {
+    a1_id2 = (const void *) lua_tostring(L, 2);
+  } else if (lua_islightuserdata(L, 2)) {
+    a1_id2 = lua_touserdata(L, 2);
+  }
+  int res = lvgl_call_ret([=]() -> int { return lv_obj_id_compare(a0_id1, a1_id2); });
+  lua_pushinteger(L, (lua_Integer) res);
+  return 1;
+}
+
+static int l_obj_set_name(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  const char * a1_name_raw = luaL_checkstring(L, 2);
+  std::string a1_name = a1_name_raw != nullptr ? a1_name_raw : "";
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_obj_set_name(a0_obj, a1_name.c_str()); });
+  return 0;
+}
+
+static int l_obj_get_name(lua_State *L) {
+  const lv_obj_t * a0_obj = (const lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  const char * res = lvgl_call_ret([=]() -> const char * { return lv_obj_get_name(a0_obj); });
+  if (res) {
+    lua_pushstring(L, res);
+  } else {
+    lua_pushnil(L);
+  }
+  return 1;
+}
+
+static int l_obj_find_by_name(lua_State *L) {
+  const lv_obj_t * a0_parent = (const lv_obj_t *) check_obj(L, 1);
+  const char * a1_name_raw = luaL_checkstring(L, 2);
+  std::string a1_name = a1_name_raw != nullptr ? a1_name_raw : "";
+  if (a0_parent == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  lv_obj_t * res = lvgl_call_ret([=]() -> lv_obj_t * { return lv_obj_find_by_name(a0_parent, a1_name.c_str()); });
+  if (res) {
+    lua_pushlightuserdata(L, (void *) res);
+  } else {
+    lua_pushnil(L);
+  }
+  return 1;
+}
+
+static int l_obj_get_state(lua_State *L) {
+  const lv_obj_t * a0_obj = (const lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  lv_state_t res = lvgl_call_ret([=]() -> lv_state_t { return lv_obj_get_state(a0_obj); });
+  lua_pushinteger(L, (lua_Integer) res);
+  return 1;
+}
+
+static int l_obj_get_group(lua_State *L) {
+  const lv_obj_t * a0_obj = (const lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  lv_group_t * res = lvgl_call_ret([=]() -> lv_group_t * { return lv_obj_get_group(a0_obj); });
+  if (res) {
+    lua_pushlightuserdata(L, (void *) res);
+  } else {
+    lua_pushnil(L);
+  }
+  return 1;
+}
+
+static int l_obj_get_class(lua_State *L) {
+  const lv_obj_t * a0_obj = (const lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  const lv_obj_class_t * res = lvgl_call_ret([=]() -> const lv_obj_class_t * { return lv_obj_get_class(a0_obj); });
+  if (res) {
+    lua_pushlightuserdata(L, (void *) res);
+  } else {
+    lua_pushnil(L);
+  }
+  return 1;
+}
+
+static int l_obj_check_type(lua_State *L) {
+  const lv_obj_t * a0_obj = (const lv_obj_t *) check_obj(L, 1);
+  const lv_obj_class_t * a1_class_p = (const lv_obj_class_t *) lua_touserdata(L, 2);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  bool res = lvgl_call_ret([=]() -> bool { return lv_obj_check_type(a0_obj, a1_class_p); });
+  lua_pushboolean(L, res);
+  return 1;
+}
+
+static int l_obj_has_class(lua_State *L) {
+  const lv_obj_t * a0_obj = (const lv_obj_t *) check_obj(L, 1);
+  const lv_obj_class_t * a1_class_p = (const lv_obj_class_t *) lua_touserdata(L, 2);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  bool res = lvgl_call_ret([=]() -> bool { return lv_obj_has_class(a0_obj, a1_class_p); });
+  lua_pushboolean(L, res);
+  return 1;
+}
+
+static int l_obj_is_in_widget_tree(lua_State *L) {
+  const lv_obj_t * a0_obj = (const lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  bool res = lvgl_call_ret([=]() -> bool { return lv_obj_is_in_widget_tree(a0_obj); });
+  lua_pushboolean(L, res);
+  return 1;
+}
+
+static int l_obj_has_flag_any(lua_State *L) {
+  const lv_obj_t * a0_obj = (const lv_obj_t *) check_obj(L, 1);
+  lv_obj_flag_t a1_f = (lv_obj_flag_t) luaL_checkinteger(L, 2);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  bool res = lvgl_call_ret([=]() -> bool { return lv_obj_has_flag_any(a0_obj, a1_f); });
+  lua_pushboolean(L, res);
+  return 1;
+}
+
+static int l_obj_is_hidden(lua_State *L) {
+  const lv_obj_t * a0_obj = (const lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  bool res = lvgl_call_ret([=]() -> bool { return lv_obj_is_hidden(a0_obj); });
+  lua_pushboolean(L, res);
+  return 1;
+}
+
+static int l_obj_is_clickable(lua_State *L) {
+  const lv_obj_t * a0_obj = (const lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  bool res = lvgl_call_ret([=]() -> bool { return lv_obj_is_clickable(a0_obj); });
+  lua_pushboolean(L, res);
+  return 1;
+}
+
+static int l_obj_is_click_focusable(lua_State *L) {
+  const lv_obj_t * a0_obj = (const lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  bool res = lvgl_call_ret([=]() -> bool { return lv_obj_is_click_focusable(a0_obj); });
+  lua_pushboolean(L, res);
+  return 1;
+}
+
+static int l_obj_is_checkable(lua_State *L) {
+  const lv_obj_t * a0_obj = (const lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  bool res = lvgl_call_ret([=]() -> bool { return lv_obj_is_checkable(a0_obj); });
+  lua_pushboolean(L, res);
+  return 1;
+}
+
+static int l_obj_is_scrollable(lua_State *L) {
+  const lv_obj_t * a0_obj = (const lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  bool res = lvgl_call_ret([=]() -> bool { return lv_obj_is_scrollable(a0_obj); });
+  lua_pushboolean(L, res);
+  return 1;
+}
+
+static int l_obj_is_scroll_elastic(lua_State *L) {
+  const lv_obj_t * a0_obj = (const lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  bool res = lvgl_call_ret([=]() -> bool { return lv_obj_is_scroll_elastic(a0_obj); });
+  lua_pushboolean(L, res);
+  return 1;
+}
+
+static int l_obj_is_scroll_momentum(lua_State *L) {
+  const lv_obj_t * a0_obj = (const lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  bool res = lvgl_call_ret([=]() -> bool { return lv_obj_is_scroll_momentum(a0_obj); });
+  lua_pushboolean(L, res);
+  return 1;
+}
+
+static int l_obj_is_scroll_one(lua_State *L) {
+  const lv_obj_t * a0_obj = (const lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  bool res = lvgl_call_ret([=]() -> bool { return lv_obj_is_scroll_one(a0_obj); });
+  lua_pushboolean(L, res);
+  return 1;
+}
+
+static int l_obj_is_scroll_chain_hor(lua_State *L) {
+  const lv_obj_t * a0_obj = (const lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  bool res = lvgl_call_ret([=]() -> bool { return lv_obj_is_scroll_chain_hor(a0_obj); });
+  lua_pushboolean(L, res);
+  return 1;
+}
+
+static int l_obj_is_scroll_chain_ver(lua_State *L) {
+  const lv_obj_t * a0_obj = (const lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  bool res = lvgl_call_ret([=]() -> bool { return lv_obj_is_scroll_chain_ver(a0_obj); });
+  lua_pushboolean(L, res);
+  return 1;
+}
+
+static int l_obj_is_scroll_on_focus(lua_State *L) {
+  const lv_obj_t * a0_obj = (const lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  bool res = lvgl_call_ret([=]() -> bool { return lv_obj_is_scroll_on_focus(a0_obj); });
+  lua_pushboolean(L, res);
+  return 1;
+}
+
+static int l_obj_is_scroll_with_arrow(lua_State *L) {
+  const lv_obj_t * a0_obj = (const lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  bool res = lvgl_call_ret([=]() -> bool { return lv_obj_is_scroll_with_arrow(a0_obj); });
+  lua_pushboolean(L, res);
+  return 1;
+}
+
+static int l_obj_is_snappable(lua_State *L) {
+  const lv_obj_t * a0_obj = (const lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  bool res = lvgl_call_ret([=]() -> bool { return lv_obj_is_snappable(a0_obj); });
+  lua_pushboolean(L, res);
+  return 1;
+}
+
+static int l_obj_is_press_lock(lua_State *L) {
+  const lv_obj_t * a0_obj = (const lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  bool res = lvgl_call_ret([=]() -> bool { return lv_obj_is_press_lock(a0_obj); });
+  lua_pushboolean(L, res);
+  return 1;
+}
+
+static int l_obj_is_event_bubble(lua_State *L) {
+  const lv_obj_t * a0_obj = (const lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  bool res = lvgl_call_ret([=]() -> bool { return lv_obj_is_event_bubble(a0_obj); });
+  lua_pushboolean(L, res);
+  return 1;
+}
+
+static int l_obj_is_gesture_bubble(lua_State *L) {
+  const lv_obj_t * a0_obj = (const lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  bool res = lvgl_call_ret([=]() -> bool { return lv_obj_is_gesture_bubble(a0_obj); });
+  lua_pushboolean(L, res);
+  return 1;
+}
+
+static int l_obj_is_adv_hittest(lua_State *L) {
+  const lv_obj_t * a0_obj = (const lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  bool res = lvgl_call_ret([=]() -> bool { return lv_obj_is_adv_hittest(a0_obj); });
+  lua_pushboolean(L, res);
+  return 1;
+}
+
+static int l_obj_is_ignore_layout(lua_State *L) {
+  const lv_obj_t * a0_obj = (const lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  bool res = lvgl_call_ret([=]() -> bool { return lv_obj_is_ignore_layout(a0_obj); });
+  lua_pushboolean(L, res);
+  return 1;
+}
+
+static int l_obj_is_floating(lua_State *L) {
+  const lv_obj_t * a0_obj = (const lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  bool res = lvgl_call_ret([=]() -> bool { return lv_obj_is_floating(a0_obj); });
+  lua_pushboolean(L, res);
+  return 1;
+}
+
+static int l_obj_is_flex_in_new_track(lua_State *L) {
+  const lv_obj_t * a0_obj = (const lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  bool res = lvgl_call_ret([=]() -> bool { return lv_obj_is_flex_in_new_track(a0_obj); });
+  lua_pushboolean(L, res);
+  return 1;
+}
+
+static int l_obj_is_send_draw_task_events(lua_State *L) {
+  const lv_obj_t * a0_obj = (const lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  bool res = lvgl_call_ret([=]() -> bool { return lv_obj_is_send_draw_task_events(a0_obj); });
+  lua_pushboolean(L, res);
+  return 1;
+}
+
+static int l_obj_is_overflow_visible(lua_State *L) {
+  const lv_obj_t * a0_obj = (const lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  bool res = lvgl_call_ret([=]() -> bool { return lv_obj_is_overflow_visible(a0_obj); });
+  lua_pushboolean(L, res);
+  return 1;
+}
+
+static int l_obj_is_event_trickle(lua_State *L) {
+  const lv_obj_t * a0_obj = (const lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  bool res = lvgl_call_ret([=]() -> bool { return lv_obj_is_event_trickle(a0_obj); });
+  lua_pushboolean(L, res);
+  return 1;
+}
+
+static int l_obj_is_state_trickle(lua_State *L) {
+  const lv_obj_t * a0_obj = (const lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  bool res = lvgl_call_ret([=]() -> bool { return lv_obj_is_state_trickle(a0_obj); });
+  lua_pushboolean(L, res);
+  return 1;
+}
+
+static int l_obj_is_radio_button(lua_State *L) {
+  const lv_obj_t * a0_obj = (const lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  bool res = lvgl_call_ret([=]() -> bool { return lv_obj_is_radio_button(a0_obj); });
+  lua_pushboolean(L, res);
+  return 1;
+}
+
+static int l_obj_is_alt(lua_State *L) {
+  const lv_obj_t * a0_obj = (const lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  bool res = lvgl_call_ret([=]() -> bool { return lv_obj_is_alt(a0_obj); });
+  lua_pushboolean(L, res);
+  return 1;
+}
+
+static int l_obj_is_checked(lua_State *L) {
+  const lv_obj_t * a0_obj = (const lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  bool res = lvgl_call_ret([=]() -> bool { return lv_obj_is_checked(a0_obj); });
+  lua_pushboolean(L, res);
+  return 1;
+}
+
+static int l_obj_is_focused(lua_State *L) {
+  const lv_obj_t * a0_obj = (const lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  bool res = lvgl_call_ret([=]() -> bool { return lv_obj_is_focused(a0_obj); });
+  lua_pushboolean(L, res);
+  return 1;
+}
+
+static int l_obj_is_focus_key(lua_State *L) {
+  const lv_obj_t * a0_obj = (const lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  bool res = lvgl_call_ret([=]() -> bool { return lv_obj_is_focus_key(a0_obj); });
+  lua_pushboolean(L, res);
+  return 1;
+}
+
+static int l_obj_is_edited(lua_State *L) {
+  const lv_obj_t * a0_obj = (const lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  bool res = lvgl_call_ret([=]() -> bool { return lv_obj_is_edited(a0_obj); });
+  lua_pushboolean(L, res);
+  return 1;
+}
+
+static int l_obj_is_hovered(lua_State *L) {
+  const lv_obj_t * a0_obj = (const lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  bool res = lvgl_call_ret([=]() -> bool { return lv_obj_is_hovered(a0_obj); });
+  lua_pushboolean(L, res);
+  return 1;
+}
+
+static int l_obj_is_pressed(lua_State *L) {
+  const lv_obj_t * a0_obj = (const lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  bool res = lvgl_call_ret([=]() -> bool { return lv_obj_is_pressed(a0_obj); });
+  lua_pushboolean(L, res);
+  return 1;
+}
+
+static int l_obj_is_scrolled(lua_State *L) {
+  const lv_obj_t * a0_obj = (const lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  bool res = lvgl_call_ret([=]() -> bool { return lv_obj_is_scrolled(a0_obj); });
+  lua_pushboolean(L, res);
+  return 1;
+}
+
+static int l_obj_is_disabled(lua_State *L) {
+  const lv_obj_t * a0_obj = (const lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  bool res = lvgl_call_ret([=]() -> bool { return lv_obj_is_disabled(a0_obj); });
+  lua_pushboolean(L, res);
+  return 1;
+}
+
+static int l_obj_is_state_user_1(lua_State *L) {
+  const lv_obj_t * a0_obj = (const lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  bool res = lvgl_call_ret([=]() -> bool { return lv_obj_is_state_user_1(a0_obj); });
+  lua_pushboolean(L, res);
+  return 1;
+}
+
+static int l_obj_is_state_user_2(lua_State *L) {
+  const lv_obj_t * a0_obj = (const lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  bool res = lvgl_call_ret([=]() -> bool { return lv_obj_is_state_user_2(a0_obj); });
+  lua_pushboolean(L, res);
+  return 1;
+}
+
+static int l_obj_is_state_user_3(lua_State *L) {
+  const lv_obj_t * a0_obj = (const lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  bool res = lvgl_call_ret([=]() -> bool { return lv_obj_is_state_user_3(a0_obj); });
+  lua_pushboolean(L, res);
+  return 1;
+}
+
+static int l_obj_is_state_user_4(lua_State *L) {
+  const lv_obj_t * a0_obj = (const lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  bool res = lvgl_call_ret([=]() -> bool { return lv_obj_is_state_user_4(a0_obj); });
+  lua_pushboolean(L, res);
+  return 1;
+}
+
+static int l_obj_null_on_delete(lua_State *L) {
+  lv_obj_t * * a0_obj_ptr = (lv_obj_t * *) lua_touserdata(L, 1);
+  lvgl_call_void([=]() { lv_obj_null_on_delete(a0_obj_ptr); });
+  return 0;
+}
+
+static int l_obj_remove_delete_cb(lua_State *L) {
+  lv_delete_dsc_t * a0_dsc = (lv_delete_dsc_t *) lua_touserdata(L, 1);
+  lvgl_call_void([=]() { lv_obj_remove_delete_cb(a0_dsc); });
+  return 0;
+}
+
+static int l_obj_add_screen_load_event(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  lv_event_code_t a1_trigger = (lv_event_code_t) luaL_checkinteger(L, 2);
+  lv_obj_t * a2_screen = (lv_obj_t *) check_obj(L, 3);
+  lv_screen_load_anim_t a3_anim_type = (lv_screen_load_anim_t) luaL_checkinteger(L, 4);
+  uint32_t a4_duration = (uint32_t) luaL_checkinteger(L, 5);
+  uint32_t a5_delay = (uint32_t) luaL_checkinteger(L, 6);
+  if (a0_obj == nullptr || a2_screen == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_obj_add_screen_load_event(a0_obj, a1_trigger, a2_screen, a3_anim_type, a4_duration, a5_delay); });
+  return 0;
+}
+
+static int l_obj_add_play_timeline_event(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  lv_event_code_t a1_trigger = (lv_event_code_t) luaL_checkinteger(L, 2);
+  lv_anim_timeline_t * a2_at = (lv_anim_timeline_t *) lua_touserdata(L, 3);
+  uint32_t a3_delay = (uint32_t) luaL_checkinteger(L, 4);
+  bool a4_reverse = (bool) lua_toboolean(L, 5);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_obj_add_play_timeline_event(a0_obj, a1_trigger, a2_at, a3_delay, a4_reverse); });
+  return 0;
+}
+
+static int l_objid_builtin_destroy(lua_State *L) {
+  lvgl_call_void([=]() { lv_objid_builtin_destroy(); });
+  return 0;
 }
 
 static int l_obj_set_scroll_dir(lua_State *L) {
@@ -1262,38 +2501,6 @@ static int l_obj_set_style_base_dir(lua_State *L) {
 
 static int l_flex_init(lua_State *L) {
   lvgl_call_void([=]() { lv_flex_init(); });
-  return 0;
-}
-
-static int l_obj_set_flex_flow(lua_State *L) {
-  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
-  lv_flex_flow_t a1_flow = (lv_flex_flow_t) luaL_checkinteger(L, 2);
-  if (a0_obj == nullptr) {
-    return 0;
-  }
-  lvgl_call_void([=]() { lv_obj_set_flex_flow(a0_obj, a1_flow); });
-  return 0;
-}
-
-static int l_obj_set_flex_align(lua_State *L) {
-  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
-  lv_flex_align_t a1_main_place = (lv_flex_align_t) luaL_checkinteger(L, 2);
-  lv_flex_align_t a2_cross_place = (lv_flex_align_t) luaL_checkinteger(L, 3);
-  lv_flex_align_t a3_track_cross_place = (lv_flex_align_t) luaL_checkinteger(L, 4);
-  if (a0_obj == nullptr) {
-    return 0;
-  }
-  lvgl_call_void([=]() { lv_obj_set_flex_align(a0_obj, a1_main_place, a2_cross_place, a3_track_cross_place); });
-  return 0;
-}
-
-static int l_obj_set_flex_grow(lua_State *L) {
-  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
-  uint8_t a1_grow = (uint8_t) luaL_checkinteger(L, 2);
-  if (a0_obj == nullptr) {
-    return 0;
-  }
-  lvgl_call_void([=]() { lv_obj_set_flex_grow(a0_obj, a1_grow); });
   return 0;
 }
 
@@ -2426,54 +3633,54 @@ static int l_keyboard_create(lua_State *L) {
 }
 
 static int l_keyboard_set_textarea(lua_State *L) {
-  lv_obj_t * a0_kb = (lv_obj_t *) check_obj(L, 1);
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
   lv_obj_t * a1_ta = (lv_obj_t *) check_obj(L, 2);
-  if (a0_kb == nullptr || a1_ta == nullptr) {
+  if (a0_obj == nullptr || a1_ta == nullptr) {
     return 0;
   }
-  lvgl_call_void([=]() { lv_keyboard_set_textarea(a0_kb, a1_ta); });
+  lvgl_call_void([=]() { lv_keyboard_set_textarea(a0_obj, a1_ta); });
   return 0;
 }
 
 static int l_keyboard_set_mode(lua_State *L) {
-  lv_obj_t * a0_kb = (lv_obj_t *) check_obj(L, 1);
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
   lv_keyboard_mode_t a1_mode = (lv_keyboard_mode_t) luaL_checkinteger(L, 2);
-  if (a0_kb == nullptr) {
+  if (a0_obj == nullptr) {
     return 0;
   }
-  lvgl_call_void([=]() { lv_keyboard_set_mode(a0_kb, a1_mode); });
+  lvgl_call_void([=]() { lv_keyboard_set_mode(a0_obj, a1_mode); });
   return 0;
 }
 
 static int l_keyboard_set_popovers(lua_State *L) {
-  lv_obj_t * a0_kb = (lv_obj_t *) check_obj(L, 1);
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
   bool a1_en = (bool) lua_toboolean(L, 2);
-  if (a0_kb == nullptr) {
+  if (a0_obj == nullptr) {
     return 0;
   }
-  lvgl_call_void([=]() { lv_keyboard_set_popovers(a0_kb, a1_en); });
+  lvgl_call_void([=]() { lv_keyboard_set_popovers(a0_obj, a1_en); });
   return 0;
 }
 
 static int l_keyboard_set_map(lua_State *L) {
-  lv_obj_t * a0_kb = (lv_obj_t *) check_obj(L, 1);
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
   lv_keyboard_mode_t a1_mode = (lv_keyboard_mode_t) luaL_checkinteger(L, 2);
   const char * const * a2_map = (const char * const *) lua_touserdata(L, 3);
   const lv_buttonmatrix_ctrl_t * a3_ctrl_map = (const lv_buttonmatrix_ctrl_t *) lua_touserdata(L, 4);
-  if (a0_kb == nullptr) {
+  if (a0_obj == nullptr) {
     return 0;
   }
-  lvgl_call_void([=]() { lv_keyboard_set_map(a0_kb, a1_mode, a2_map, a3_ctrl_map); });
+  lvgl_call_void([=]() { lv_keyboard_set_map(a0_obj, a1_mode, a2_map, a3_ctrl_map); });
   return 0;
 }
 
 static int l_keyboard_get_textarea(lua_State *L) {
-  const lv_obj_t * a0_kb = (const lv_obj_t *) check_obj(L, 1);
-  if (a0_kb == nullptr) {
+  const lv_obj_t * a0_obj = (const lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
     lua_pushnil(L);
     return 1;
   }
-  lv_obj_t * res = lvgl_call_ret([=]() -> lv_obj_t * { return lv_keyboard_get_textarea(a0_kb); });
+  lv_obj_t * res = lvgl_call_ret([=]() -> lv_obj_t * { return lv_keyboard_get_textarea(a0_obj); });
   if (res) {
     lua_pushlightuserdata(L, (void *) res);
   } else {
@@ -2483,23 +3690,23 @@ static int l_keyboard_get_textarea(lua_State *L) {
 }
 
 static int l_keyboard_get_mode(lua_State *L) {
-  const lv_obj_t * a0_kb = (const lv_obj_t *) check_obj(L, 1);
-  if (a0_kb == nullptr) {
+  const lv_obj_t * a0_obj = (const lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
     lua_pushnil(L);
     return 1;
   }
-  lv_keyboard_mode_t res = lvgl_call_ret([=]() -> lv_keyboard_mode_t { return lv_keyboard_get_mode(a0_kb); });
+  lv_keyboard_mode_t res = lvgl_call_ret([=]() -> lv_keyboard_mode_t { return lv_keyboard_get_mode(a0_obj); });
   lua_pushinteger(L, (lua_Integer) res);
   return 1;
 }
 
 static int l_keyboard_set_candidate_list(lua_State *L) {
-  lv_obj_t * a0_kb = (lv_obj_t *) check_obj(L, 1);
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
   lv_obj_t * a1_list = (lv_obj_t *) check_obj(L, 2);
-  if (a0_kb == nullptr || a1_list == nullptr) {
+  if (a0_obj == nullptr || a1_list == nullptr) {
     return 0;
   }
-  lvgl_call_void([=]() { lv_keyboard_set_candidate_list(a0_kb, a1_list); });
+  lvgl_call_void([=]() { lv_keyboard_set_candidate_list(a0_obj, a1_list); });
   return 0;
 }
 
@@ -2641,20 +3848,20 @@ static int l_msgbox_get_content(lua_State *L) {
 }
 
 static int l_msgbox_close(lua_State *L) {
-  lv_obj_t * a0_mbox = (lv_obj_t *) check_obj(L, 1);
-  if (a0_mbox == nullptr) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
     return 0;
   }
-  lvgl_call_void([=]() { lv_msgbox_close(a0_mbox); });
+  lvgl_call_void([=]() { lv_msgbox_close(a0_obj); });
   return 0;
 }
 
 static int l_msgbox_close_async(lua_State *L) {
-  lv_obj_t * a0_mbox = (lv_obj_t *) check_obj(L, 1);
-  if (a0_mbox == nullptr) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
     return 0;
   }
-  lvgl_call_void([=]() { lv_msgbox_close_async(a0_mbox); });
+  lvgl_call_void([=]() { lv_msgbox_close_async(a0_obj); });
   return 0;
 }
 
@@ -2984,6 +4191,1542 @@ static int l_bar_is_symmetrical(lua_State *L) {
   return 1;
 }
 
+static int l_switch_create(lua_State *L) {
+  lv_obj_t * a0_parent = (lv_obj_t *) check_obj(L, 1);
+  if (a0_parent == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  lv_obj_t * res = lvgl_call_ret([=]() -> lv_obj_t * { return lv_switch_create(a0_parent); });
+  if (res) {
+    lua_pushlightuserdata(L, (void *) res);
+  } else {
+    lua_pushnil(L);
+  }
+  return 1;
+}
+
+static int l_switch_set_orientation(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  lv_switch_orientation_t a1_orientation = (lv_switch_orientation_t) luaL_checkinteger(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_switch_set_orientation(a0_obj, a1_orientation); });
+  return 0;
+}
+
+static int l_switch_get_orientation(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  lv_switch_orientation_t res = lvgl_call_ret([=]() -> lv_switch_orientation_t { return lv_switch_get_orientation(a0_obj); });
+  lua_pushinteger(L, (lua_Integer) res);
+  return 1;
+}
+
+static int l_table_create(lua_State *L) {
+  lv_obj_t * a0_parent = (lv_obj_t *) check_obj(L, 1);
+  if (a0_parent == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  lv_obj_t * res = lvgl_call_ret([=]() -> lv_obj_t * { return lv_table_create(a0_parent); });
+  if (res) {
+    lua_pushlightuserdata(L, (void *) res);
+  } else {
+    lua_pushnil(L);
+  }
+  return 1;
+}
+
+static int l_table_set_cell_value(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  uint32_t a1_row = (uint32_t) luaL_checkinteger(L, 2);
+  uint32_t a2_col = (uint32_t) luaL_checkinteger(L, 3);
+  const char * a3_txt_raw = luaL_checkstring(L, 4);
+  std::string a3_txt = a3_txt_raw != nullptr ? a3_txt_raw : "";
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_table_set_cell_value(a0_obj, a1_row, a2_col, a3_txt.c_str()); });
+  return 0;
+}
+
+static int l_table_set_row_count(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  uint32_t a1_row_cnt = (uint32_t) luaL_checkinteger(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_table_set_row_count(a0_obj, a1_row_cnt); });
+  return 0;
+}
+
+static int l_table_set_column_count(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  uint32_t a1_col_cnt = (uint32_t) luaL_checkinteger(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_table_set_column_count(a0_obj, a1_col_cnt); });
+  return 0;
+}
+
+static int l_table_set_column_width(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  uint32_t a1_col_id = (uint32_t) luaL_checkinteger(L, 2);
+  int32_t a2_w = (int32_t) luaL_checkinteger(L, 3);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_table_set_column_width(a0_obj, a1_col_id, a2_w); });
+  return 0;
+}
+
+static int l_table_set_cell_ctrl(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  uint32_t a1_row = (uint32_t) luaL_checkinteger(L, 2);
+  uint32_t a2_col = (uint32_t) luaL_checkinteger(L, 3);
+  lv_table_cell_ctrl_t a3_ctrl = (lv_table_cell_ctrl_t) luaL_checkinteger(L, 4);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_table_set_cell_ctrl(a0_obj, a1_row, a2_col, a3_ctrl); });
+  return 0;
+}
+
+static int l_table_clear_cell_ctrl(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  uint32_t a1_row = (uint32_t) luaL_checkinteger(L, 2);
+  uint32_t a2_col = (uint32_t) luaL_checkinteger(L, 3);
+  lv_table_cell_ctrl_t a3_ctrl = (lv_table_cell_ctrl_t) luaL_checkinteger(L, 4);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_table_clear_cell_ctrl(a0_obj, a1_row, a2_col, a3_ctrl); });
+  return 0;
+}
+
+static int l_table_set_cell_user_data(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  uint16_t a1_row = (uint16_t) luaL_checkinteger(L, 2);
+  uint16_t a2_col = (uint16_t) luaL_checkinteger(L, 3);
+  void * a3_user_data = nullptr;
+  if (lua_isstring(L, 4)) {
+    a3_user_data = (void *) lua_tostring(L, 4);
+  } else if (lua_islightuserdata(L, 4)) {
+    a3_user_data = lua_touserdata(L, 4);
+  }
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_table_set_cell_user_data(a0_obj, a1_row, a2_col, a3_user_data); });
+  return 0;
+}
+
+static int l_table_set_selected_cell(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  uint16_t a1_row = (uint16_t) luaL_checkinteger(L, 2);
+  uint16_t a2_col = (uint16_t) luaL_checkinteger(L, 3);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_table_set_selected_cell(a0_obj, a1_row, a2_col); });
+  return 0;
+}
+
+static int l_table_get_cell_value(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  uint32_t a1_row = (uint32_t) luaL_checkinteger(L, 2);
+  uint32_t a2_col = (uint32_t) luaL_checkinteger(L, 3);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  const char * res = lvgl_call_ret([=]() -> const char * { return lv_table_get_cell_value(a0_obj, a1_row, a2_col); });
+  if (res) {
+    lua_pushstring(L, res);
+  } else {
+    lua_pushnil(L);
+  }
+  return 1;
+}
+
+static int l_table_get_row_count(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  uint32_t res = lvgl_call_ret([=]() -> uint32_t { return lv_table_get_row_count(a0_obj); });
+  lua_pushinteger(L, (lua_Integer) res);
+  return 1;
+}
+
+static int l_table_get_column_count(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  uint32_t res = lvgl_call_ret([=]() -> uint32_t { return lv_table_get_column_count(a0_obj); });
+  lua_pushinteger(L, (lua_Integer) res);
+  return 1;
+}
+
+static int l_table_get_column_width(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  uint32_t a1_col = (uint32_t) luaL_checkinteger(L, 2);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  int32_t res = lvgl_call_ret([=]() -> int32_t { return lv_table_get_column_width(a0_obj, a1_col); });
+  lua_pushinteger(L, (lua_Integer) res);
+  return 1;
+}
+
+static int l_table_has_cell_ctrl(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  uint32_t a1_row = (uint32_t) luaL_checkinteger(L, 2);
+  uint32_t a2_col = (uint32_t) luaL_checkinteger(L, 3);
+  lv_table_cell_ctrl_t a3_ctrl = (lv_table_cell_ctrl_t) luaL_checkinteger(L, 4);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  bool res = lvgl_call_ret([=]() -> bool { return lv_table_has_cell_ctrl(a0_obj, a1_row, a2_col, a3_ctrl); });
+  lua_pushboolean(L, res);
+  return 1;
+}
+
+static int l_table_get_cell_user_data(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  uint16_t a1_row = (uint16_t) luaL_checkinteger(L, 2);
+  uint16_t a2_col = (uint16_t) luaL_checkinteger(L, 3);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  void * res = lvgl_call_ret([=]() -> void * { return lv_table_get_cell_user_data(a0_obj, a1_row, a2_col); });
+  if (res) {
+    lua_pushlightuserdata(L, (void *) res);
+  } else {
+    lua_pushnil(L);
+  }
+  return 1;
+}
+
+static int l_tabview_create(lua_State *L) {
+  lv_obj_t * a0_parent = (lv_obj_t *) check_obj(L, 1);
+  if (a0_parent == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  lv_obj_t * res = lvgl_call_ret([=]() -> lv_obj_t * { return lv_tabview_create(a0_parent); });
+  if (res) {
+    lua_pushlightuserdata(L, (void *) res);
+  } else {
+    lua_pushnil(L);
+  }
+  return 1;
+}
+
+static int l_tabview_add_tab(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  const char * a1_name_raw = luaL_checkstring(L, 2);
+  std::string a1_name = a1_name_raw != nullptr ? a1_name_raw : "";
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  lv_obj_t * res = lvgl_call_ret([=]() -> lv_obj_t * { return lv_tabview_add_tab(a0_obj, a1_name.c_str()); });
+  if (res) {
+    lua_pushlightuserdata(L, (void *) res);
+  } else {
+    lua_pushnil(L);
+  }
+  return 1;
+}
+
+static int l_tabview_set_tab_text(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  uint32_t a1_idx = (uint32_t) luaL_checkinteger(L, 2);
+  const char * a2_new_name_raw = luaL_checkstring(L, 3);
+  std::string a2_new_name = a2_new_name_raw != nullptr ? a2_new_name_raw : "";
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_tabview_set_tab_text(a0_obj, a1_idx, a2_new_name.c_str()); });
+  return 0;
+}
+
+static int l_tabview_set_active(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  uint32_t a1_idx = (uint32_t) luaL_checkinteger(L, 2);
+  lv_anim_enable_t a2_anim_en;
+  if (lua_isboolean(L, 3)) {
+    a2_anim_en = lua_toboolean(L, 3) ? LV_ANIM_ON : LV_ANIM_OFF;
+  } else {
+    a2_anim_en = (lv_anim_enable_t) luaL_checkinteger(L, 3);
+  }
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_tabview_set_active(a0_obj, a1_idx, a2_anim_en); });
+  return 0;
+}
+
+static int l_tabview_set_tab_bar_position(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  lv_dir_t a1_dir = (lv_dir_t) luaL_checkinteger(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_tabview_set_tab_bar_position(a0_obj, a1_dir); });
+  return 0;
+}
+
+static int l_tabview_set_tab_bar_size(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  int32_t a1_size = (int32_t) luaL_checkinteger(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_tabview_set_tab_bar_size(a0_obj, a1_size); });
+  return 0;
+}
+
+static int l_tabview_get_tab_count(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  uint32_t res = lvgl_call_ret([=]() -> uint32_t { return lv_tabview_get_tab_count(a0_obj); });
+  lua_pushinteger(L, (lua_Integer) res);
+  return 1;
+}
+
+static int l_tabview_get_tab_active(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  uint32_t res = lvgl_call_ret([=]() -> uint32_t { return lv_tabview_get_tab_active(a0_obj); });
+  lua_pushinteger(L, (lua_Integer) res);
+  return 1;
+}
+
+static int l_tabview_get_tab_button(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  int32_t a1_idx = (int32_t) luaL_checkinteger(L, 2);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  lv_obj_t * res = lvgl_call_ret([=]() -> lv_obj_t * { return lv_tabview_get_tab_button(a0_obj, a1_idx); });
+  if (res) {
+    lua_pushlightuserdata(L, (void *) res);
+  } else {
+    lua_pushnil(L);
+  }
+  return 1;
+}
+
+static int l_tabview_get_content(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  lv_obj_t * res = lvgl_call_ret([=]() -> lv_obj_t * { return lv_tabview_get_content(a0_obj); });
+  if (res) {
+    lua_pushlightuserdata(L, (void *) res);
+  } else {
+    lua_pushnil(L);
+  }
+  return 1;
+}
+
+static int l_tabview_get_tab_bar(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  lv_obj_t * res = lvgl_call_ret([=]() -> lv_obj_t * { return lv_tabview_get_tab_bar(a0_obj); });
+  if (res) {
+    lua_pushlightuserdata(L, (void *) res);
+  } else {
+    lua_pushnil(L);
+  }
+  return 1;
+}
+
+static int l_tabview_get_tab_bar_position(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  lv_dir_t res = lvgl_call_ret([=]() -> lv_dir_t { return lv_tabview_get_tab_bar_position(a0_obj); });
+  lua_pushinteger(L, (lua_Integer) res);
+  return 1;
+}
+
+static int l_qrcode_create(lua_State *L) {
+  lv_obj_t * a0_parent = (lv_obj_t *) check_obj(L, 1);
+  if (a0_parent == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  lv_obj_t * res = lvgl_call_ret([=]() -> lv_obj_t * { return lv_qrcode_create(a0_parent); });
+  if (res) {
+    lua_pushlightuserdata(L, (void *) res);
+  } else {
+    lua_pushnil(L);
+  }
+  return 1;
+}
+
+static int l_qrcode_set_size(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  int32_t a1_size = (int32_t) luaL_checkinteger(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_qrcode_set_size(a0_obj, a1_size); });
+  return 0;
+}
+
+static int l_qrcode_set_dark_color(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  lv_color_t a1_color = lv_color_hex((uint32_t) luaL_checkinteger(L, 2));
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_qrcode_set_dark_color(a0_obj, a1_color); });
+  return 0;
+}
+
+static int l_qrcode_set_light_color(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  lv_color_t a1_color = lv_color_hex((uint32_t) luaL_checkinteger(L, 2));
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_qrcode_set_light_color(a0_obj, a1_color); });
+  return 0;
+}
+
+static int l_qrcode_update(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  const void * a1_data = nullptr;
+  if (lua_isstring(L, 2)) {
+    a1_data = (const void *) lua_tostring(L, 2);
+  } else if (lua_islightuserdata(L, 2)) {
+    a1_data = lua_touserdata(L, 2);
+  }
+  uint32_t a2_data_len = (uint32_t) luaL_checkinteger(L, 3);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  lv_result_t res = lvgl_call_ret([=]() -> lv_result_t { return lv_qrcode_update(a0_obj, a1_data, a2_data_len); });
+  lua_pushinteger(L, (lua_Integer) res);
+  return 1;
+}
+
+static int l_qrcode_set_data(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  const char * a1_data_raw = luaL_checkstring(L, 2);
+  std::string a1_data = a1_data_raw != nullptr ? a1_data_raw : "";
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_qrcode_set_data(a0_obj, a1_data.c_str()); });
+  return 0;
+}
+
+static int l_qrcode_render(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  lv_result_t res = lvgl_call_ret([=]() -> lv_result_t { return lv_qrcode_render(a0_obj); });
+  lua_pushinteger(L, (lua_Integer) res);
+  return 1;
+}
+
+static int l_qrcode_set_quiet_zone(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  bool a1_enable = (bool) lua_toboolean(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_qrcode_set_quiet_zone(a0_obj, a1_enable); });
+  return 0;
+}
+
+static int l_qrcode_set_update_mode(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  lv_qrcode_update_mode_t a1_mode = (lv_qrcode_update_mode_t) luaL_checkinteger(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_qrcode_set_update_mode(a0_obj, a1_mode); });
+  return 0;
+}
+
+static int l_qrcode_get_update_mode(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  lv_qrcode_update_mode_t res = lvgl_call_ret([=]() -> lv_qrcode_update_mode_t { return lv_qrcode_get_update_mode(a0_obj); });
+  lua_pushinteger(L, (lua_Integer) res);
+  return 1;
+}
+
+static int l_qrcode_is_render_valid(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  bool res = lvgl_call_ret([=]() -> bool { return lv_qrcode_is_render_valid(a0_obj); });
+  lua_pushboolean(L, res);
+  return 1;
+}
+
+static int l_roller_create(lua_State *L) {
+  lv_obj_t * a0_parent = (lv_obj_t *) check_obj(L, 1);
+  if (a0_parent == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  lv_obj_t * res = lvgl_call_ret([=]() -> lv_obj_t * { return lv_roller_create(a0_parent); });
+  if (res) {
+    lua_pushlightuserdata(L, (void *) res);
+  } else {
+    lua_pushnil(L);
+  }
+  return 1;
+}
+
+static int l_roller_set_options(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  const char * a1_options_raw = luaL_checkstring(L, 2);
+  std::string a1_options = a1_options_raw != nullptr ? a1_options_raw : "";
+  lv_roller_mode_t a2_mode = (lv_roller_mode_t) luaL_checkinteger(L, 3);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_roller_set_options(a0_obj, a1_options.c_str(), a2_mode); });
+  return 0;
+}
+
+static int l_roller_set_selected(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  uint32_t a1_sel_opt = (uint32_t) luaL_checkinteger(L, 2);
+  lv_anim_enable_t a2_anim;
+  if (lua_isboolean(L, 3)) {
+    a2_anim = lua_toboolean(L, 3) ? LV_ANIM_ON : LV_ANIM_OFF;
+  } else {
+    a2_anim = (lv_anim_enable_t) luaL_checkinteger(L, 3);
+  }
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_roller_set_selected(a0_obj, a1_sel_opt, a2_anim); });
+  return 0;
+}
+
+static int l_roller_set_selected_str(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  const char * a1_sel_opt_raw = luaL_checkstring(L, 2);
+  std::string a1_sel_opt = a1_sel_opt_raw != nullptr ? a1_sel_opt_raw : "";
+  lv_anim_enable_t a2_anim;
+  if (lua_isboolean(L, 3)) {
+    a2_anim = lua_toboolean(L, 3) ? LV_ANIM_ON : LV_ANIM_OFF;
+  } else {
+    a2_anim = (lv_anim_enable_t) luaL_checkinteger(L, 3);
+  }
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  bool res = lvgl_call_ret([=]() -> bool { return lv_roller_set_selected_str(a0_obj, a1_sel_opt.c_str(), a2_anim); });
+  lua_pushboolean(L, res);
+  return 1;
+}
+
+static int l_roller_set_visible_row_count(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  uint32_t a1_row_cnt = (uint32_t) luaL_checkinteger(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_roller_set_visible_row_count(a0_obj, a1_row_cnt); });
+  return 0;
+}
+
+static int l_roller_get_selected(lua_State *L) {
+  const lv_obj_t * a0_obj = (const lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  uint32_t res = lvgl_call_ret([=]() -> uint32_t { return lv_roller_get_selected(a0_obj); });
+  lua_pushinteger(L, (lua_Integer) res);
+  return 1;
+}
+
+static int l_roller_get_options(lua_State *L) {
+  const lv_obj_t * a0_obj = (const lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  const char * res = lvgl_call_ret([=]() -> const char * { return lv_roller_get_options(a0_obj); });
+  if (res) {
+    lua_pushstring(L, res);
+  } else {
+    lua_pushnil(L);
+  }
+  return 1;
+}
+
+static int l_roller_get_option_count(lua_State *L) {
+  const lv_obj_t * a0_obj = (const lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  uint32_t res = lvgl_call_ret([=]() -> uint32_t { return lv_roller_get_option_count(a0_obj); });
+  lua_pushinteger(L, (lua_Integer) res);
+  return 1;
+}
+
+static int l_roller_bind_value(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  lv_subject_t * a1_subject = (lv_subject_t *) lua_touserdata(L, 2);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  lv_observer_t * res = lvgl_call_ret([=]() -> lv_observer_t * { return lv_roller_bind_value(a0_obj, a1_subject); });
+  if (res) {
+    lua_pushlightuserdata(L, (void *) res);
+  } else {
+    lua_pushnil(L);
+  }
+  return 1;
+}
+
+static int l_imagebutton_create(lua_State *L) {
+  lv_obj_t * a0_parent = (lv_obj_t *) check_obj(L, 1);
+  if (a0_parent == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  lv_obj_t * res = lvgl_call_ret([=]() -> lv_obj_t * { return lv_imagebutton_create(a0_parent); });
+  if (res) {
+    lua_pushlightuserdata(L, (void *) res);
+  } else {
+    lua_pushnil(L);
+  }
+  return 1;
+}
+
+static int l_imagebutton_set_src(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  lv_imagebutton_state_t a1_state = (lv_imagebutton_state_t) luaL_checkinteger(L, 2);
+  const void * a2_src_left = nullptr;
+  if (lua_isstring(L, 3)) {
+    a2_src_left = (const void *) lua_tostring(L, 3);
+  } else if (lua_islightuserdata(L, 3)) {
+    a2_src_left = lua_touserdata(L, 3);
+  }
+  const void * a3_src_mid = nullptr;
+  if (lua_isstring(L, 4)) {
+    a3_src_mid = (const void *) lua_tostring(L, 4);
+  } else if (lua_islightuserdata(L, 4)) {
+    a3_src_mid = lua_touserdata(L, 4);
+  }
+  const void * a4_src_right = nullptr;
+  if (lua_isstring(L, 5)) {
+    a4_src_right = (const void *) lua_tostring(L, 5);
+  } else if (lua_islightuserdata(L, 5)) {
+    a4_src_right = lua_touserdata(L, 5);
+  }
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_imagebutton_set_src(a0_obj, a1_state, a2_src_left, a3_src_mid, a4_src_right); });
+  return 0;
+}
+
+static int l_imagebutton_set_src_left(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  lv_imagebutton_state_t a1_state = (lv_imagebutton_state_t) luaL_checkinteger(L, 2);
+  const void * a2_src_left = nullptr;
+  if (lua_isstring(L, 3)) {
+    a2_src_left = (const void *) lua_tostring(L, 3);
+  } else if (lua_islightuserdata(L, 3)) {
+    a2_src_left = lua_touserdata(L, 3);
+  }
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_imagebutton_set_src_left(a0_obj, a1_state, a2_src_left); });
+  return 0;
+}
+
+static int l_imagebutton_set_src_mid(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  lv_imagebutton_state_t a1_state = (lv_imagebutton_state_t) luaL_checkinteger(L, 2);
+  const void * a2_src_mid = nullptr;
+  if (lua_isstring(L, 3)) {
+    a2_src_mid = (const void *) lua_tostring(L, 3);
+  } else if (lua_islightuserdata(L, 3)) {
+    a2_src_mid = lua_touserdata(L, 3);
+  }
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_imagebutton_set_src_mid(a0_obj, a1_state, a2_src_mid); });
+  return 0;
+}
+
+static int l_imagebutton_set_src_right(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  lv_imagebutton_state_t a1_state = (lv_imagebutton_state_t) luaL_checkinteger(L, 2);
+  const void * a2_src_right = nullptr;
+  if (lua_isstring(L, 3)) {
+    a2_src_right = (const void *) lua_tostring(L, 3);
+  } else if (lua_islightuserdata(L, 3)) {
+    a2_src_right = lua_touserdata(L, 3);
+  }
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_imagebutton_set_src_right(a0_obj, a1_state, a2_src_right); });
+  return 0;
+}
+
+static int l_imagebutton_set_state(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  lv_imagebutton_state_t a1_state = (lv_imagebutton_state_t) luaL_checkinteger(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_imagebutton_set_state(a0_obj, a1_state); });
+  return 0;
+}
+
+static int l_imagebutton_get_src_left(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  lv_imagebutton_state_t a1_state = (lv_imagebutton_state_t) luaL_checkinteger(L, 2);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  const void * res = lvgl_call_ret([=]() -> const void * { return lv_imagebutton_get_src_left(a0_obj, a1_state); });
+  if (res) {
+    lua_pushlightuserdata(L, (void *) res);
+  } else {
+    lua_pushnil(L);
+  }
+  return 1;
+}
+
+static int l_imagebutton_get_src_middle(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  lv_imagebutton_state_t a1_state = (lv_imagebutton_state_t) luaL_checkinteger(L, 2);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  const void * res = lvgl_call_ret([=]() -> const void * { return lv_imagebutton_get_src_middle(a0_obj, a1_state); });
+  if (res) {
+    lua_pushlightuserdata(L, (void *) res);
+  } else {
+    lua_pushnil(L);
+  }
+  return 1;
+}
+
+static int l_imagebutton_get_src_right(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  lv_imagebutton_state_t a1_state = (lv_imagebutton_state_t) luaL_checkinteger(L, 2);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  const void * res = lvgl_call_ret([=]() -> const void * { return lv_imagebutton_get_src_right(a0_obj, a1_state); });
+  if (res) {
+    lua_pushlightuserdata(L, (void *) res);
+  } else {
+    lua_pushnil(L);
+  }
+  return 1;
+}
+
+static int l_checkbox_create(lua_State *L) {
+  lv_obj_t * a0_parent = (lv_obj_t *) check_obj(L, 1);
+  if (a0_parent == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  lv_obj_t * res = lvgl_call_ret([=]() -> lv_obj_t * { return lv_checkbox_create(a0_parent); });
+  if (res) {
+    lua_pushlightuserdata(L, (void *) res);
+  } else {
+    lua_pushnil(L);
+  }
+  return 1;
+}
+
+static int l_checkbox_set_text(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  const char * a1_txt_raw = luaL_checkstring(L, 2);
+  std::string a1_txt = a1_txt_raw != nullptr ? a1_txt_raw : "";
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_checkbox_set_text(a0_obj, a1_txt.c_str()); });
+  return 0;
+}
+
+static int l_checkbox_set_text_static(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  const char * a1_txt_raw = luaL_checkstring(L, 2);
+  std::string a1_txt = a1_txt_raw != nullptr ? a1_txt_raw : "";
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_checkbox_set_text_static(a0_obj, a1_txt.c_str()); });
+  return 0;
+}
+
+static int l_checkbox_get_text(lua_State *L) {
+  const lv_obj_t * a0_obj = (const lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  const char * res = lvgl_call_ret([=]() -> const char * { return lv_checkbox_get_text(a0_obj); });
+  if (res) {
+    lua_pushstring(L, res);
+  } else {
+    lua_pushnil(L);
+  }
+  return 1;
+}
+
+static int l_canvas_create(lua_State *L) {
+  lv_obj_t * a0_parent = (lv_obj_t *) check_obj(L, 1);
+  if (a0_parent == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  lv_obj_t * res = lvgl_call_ret([=]() -> lv_obj_t * { return lv_canvas_create(a0_parent); });
+  if (res) {
+    lua_pushlightuserdata(L, (void *) res);
+  } else {
+    lua_pushnil(L);
+  }
+  return 1;
+}
+
+static int l_canvas_set_buffer(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  void * a1_buf = nullptr;
+  if (lua_isstring(L, 2)) {
+    a1_buf = (void *) lua_tostring(L, 2);
+  } else if (lua_islightuserdata(L, 2)) {
+    a1_buf = lua_touserdata(L, 2);
+  }
+  int32_t a2_w = (int32_t) luaL_checkinteger(L, 3);
+  int32_t a3_h = (int32_t) luaL_checkinteger(L, 4);
+  lv_color_format_t a4_cf = (lv_color_format_t) luaL_checkinteger(L, 5);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_canvas_set_buffer(a0_obj, a1_buf, a2_w, a3_h, a4_cf); });
+  return 0;
+}
+
+static int l_canvas_set_draw_buf(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  lv_draw_buf_t * a1_draw_buf = (lv_draw_buf_t *) lua_touserdata(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_canvas_set_draw_buf(a0_obj, a1_draw_buf); });
+  return 0;
+}
+
+static int l_canvas_set_px(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  int32_t a1_x = (int32_t) luaL_checkinteger(L, 2);
+  int32_t a2_y = (int32_t) luaL_checkinteger(L, 3);
+  lv_color_t a3_color = lv_color_hex((uint32_t) luaL_checkinteger(L, 4));
+  lv_opa_t a4_opa = (lv_opa_t) luaL_checkinteger(L, 5);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_canvas_set_px(a0_obj, a1_x, a2_y, a3_color, a4_opa); });
+  return 0;
+}
+
+static int l_canvas_set_palette(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  uint8_t a1_index = (uint8_t) luaL_checkinteger(L, 2);
+  lv_color32_t a2_color = lvgl_color32_from_u32((uint32_t) luaL_checkinteger(L, 3));
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_canvas_set_palette(a0_obj, a1_index, a2_color); });
+  return 0;
+}
+
+static int l_canvas_get_draw_buf(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  lv_draw_buf_t * res = lvgl_call_ret([=]() -> lv_draw_buf_t * { return lv_canvas_get_draw_buf(a0_obj); });
+  if (res) {
+    lua_pushlightuserdata(L, (void *) res);
+  } else {
+    lua_pushnil(L);
+  }
+  return 1;
+}
+
+static int l_canvas_get_px(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  int32_t a1_x = (int32_t) luaL_checkinteger(L, 2);
+  int32_t a2_y = (int32_t) luaL_checkinteger(L, 3);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  lv_color32_t res = lvgl_call_ret([=]() -> lv_color32_t { return lv_canvas_get_px(a0_obj, a1_x, a2_y); });
+  lua_pushinteger(L, (lua_Integer) lvgl_color32_to_u32(res));
+  return 1;
+}
+
+static int l_canvas_get_image(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  lv_image_dsc_t * res = lvgl_call_ret([=]() -> lv_image_dsc_t * { return lv_canvas_get_image(a0_obj); });
+  if (res) {
+    lua_pushlightuserdata(L, (void *) res);
+  } else {
+    lua_pushnil(L);
+  }
+  return 1;
+}
+
+static int l_canvas_get_buf(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  const void * res = lvgl_call_ret([=]() -> const void * { return lv_canvas_get_buf(a0_obj); });
+  if (res) {
+    lua_pushlightuserdata(L, (void *) res);
+  } else {
+    lua_pushnil(L);
+  }
+  return 1;
+}
+
+static int l_canvas_copy_buf(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  const lv_area_t * a1_canvas_area = (const lv_area_t *) lua_touserdata(L, 2);
+  lv_draw_buf_t * a2_src_buf = (lv_draw_buf_t *) lua_touserdata(L, 3);
+  const lv_area_t * a3_src_area = (const lv_area_t *) lua_touserdata(L, 4);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_canvas_copy_buf(a0_obj, a1_canvas_area, a2_src_buf, a3_src_area); });
+  return 0;
+}
+
+static int l_canvas_fill_bg(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  lv_color_t a1_color = lv_color_hex((uint32_t) luaL_checkinteger(L, 2));
+  lv_opa_t a2_opa = (lv_opa_t) luaL_checkinteger(L, 3);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_canvas_fill_bg(a0_obj, a1_color, a2_opa); });
+  return 0;
+}
+
+static int l_canvas_buf_size(lua_State *L) {
+  int32_t a0_w = (int32_t) luaL_checkinteger(L, 1);
+  int32_t a1_h = (int32_t) luaL_checkinteger(L, 2);
+  uint8_t a2_bpp = (uint8_t) luaL_checkinteger(L, 3);
+  uint8_t a3_stride = (uint8_t) luaL_checkinteger(L, 4);
+  uint32_t res = lvgl_call_ret([=]() -> uint32_t { return lv_canvas_buf_size(a0_w, a1_h, a2_bpp, a3_stride); });
+  lua_pushinteger(L, (lua_Integer) res);
+  return 1;
+}
+
+static int l_spinbox_create(lua_State *L) {
+  lv_obj_t * a0_parent = (lv_obj_t *) check_obj(L, 1);
+  if (a0_parent == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  lv_obj_t * res = lvgl_call_ret([=]() -> lv_obj_t * { return lv_spinbox_create(a0_parent); });
+  if (res) {
+    lua_pushlightuserdata(L, (void *) res);
+  } else {
+    lua_pushnil(L);
+  }
+  return 1;
+}
+
+static int l_spinbox_set_value(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  int32_t a1_v = (int32_t) luaL_checkinteger(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_spinbox_set_value(a0_obj, a1_v); });
+  return 0;
+}
+
+static int l_spinbox_set_rollover(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  bool a1_rollover = (bool) lua_toboolean(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_spinbox_set_rollover(a0_obj, a1_rollover); });
+  return 0;
+}
+
+static int l_spinbox_set_digit_format(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  uint32_t a1_digit_count = (uint32_t) luaL_checkinteger(L, 2);
+  uint32_t a2_sep_pos = (uint32_t) luaL_checkinteger(L, 3);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_spinbox_set_digit_format(a0_obj, a1_digit_count, a2_sep_pos); });
+  return 0;
+}
+
+static int l_spinbox_set_digit_count(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  uint32_t a1_digit_count = (uint32_t) luaL_checkinteger(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_spinbox_set_digit_count(a0_obj, a1_digit_count); });
+  return 0;
+}
+
+static int l_spinbox_set_dec_point_pos(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  uint32_t a1_dec_point_pos = (uint32_t) luaL_checkinteger(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_spinbox_set_dec_point_pos(a0_obj, a1_dec_point_pos); });
+  return 0;
+}
+
+static int l_spinbox_set_step(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  uint32_t a1_step = (uint32_t) luaL_checkinteger(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_spinbox_set_step(a0_obj, a1_step); });
+  return 0;
+}
+
+static int l_spinbox_set_range(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  int32_t a1_min_value = (int32_t) luaL_checkinteger(L, 2);
+  int32_t a2_max_value = (int32_t) luaL_checkinteger(L, 3);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_spinbox_set_range(a0_obj, a1_min_value, a2_max_value); });
+  return 0;
+}
+
+static int l_spinbox_set_min_value(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  int32_t a1_min_value = (int32_t) luaL_checkinteger(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_spinbox_set_min_value(a0_obj, a1_min_value); });
+  return 0;
+}
+
+static int l_spinbox_set_max_value(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  int32_t a1_max_value = (int32_t) luaL_checkinteger(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_spinbox_set_max_value(a0_obj, a1_max_value); });
+  return 0;
+}
+
+static int l_spinbox_set_cursor_pos(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  uint32_t a1_pos = (uint32_t) luaL_checkinteger(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_spinbox_set_cursor_pos(a0_obj, a1_pos); });
+  return 0;
+}
+
+static int l_spinbox_set_digit_step_direction(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  lv_dir_t a1_direction = (lv_dir_t) luaL_checkinteger(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_spinbox_set_digit_step_direction(a0_obj, a1_direction); });
+  return 0;
+}
+
+static int l_spinbox_get_rollover(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  bool res = lvgl_call_ret([=]() -> bool { return lv_spinbox_get_rollover(a0_obj); });
+  lua_pushboolean(L, res);
+  return 1;
+}
+
+static int l_spinbox_get_value(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  int32_t res = lvgl_call_ret([=]() -> int32_t { return lv_spinbox_get_value(a0_obj); });
+  lua_pushinteger(L, (lua_Integer) res);
+  return 1;
+}
+
+static int l_spinbox_get_step(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  int32_t res = lvgl_call_ret([=]() -> int32_t { return lv_spinbox_get_step(a0_obj); });
+  lua_pushinteger(L, (lua_Integer) res);
+  return 1;
+}
+
+static int l_spinbox_get_digit_count(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  uint32_t res = lvgl_call_ret([=]() -> uint32_t { return lv_spinbox_get_digit_count(a0_obj); });
+  lua_pushinteger(L, (lua_Integer) res);
+  return 1;
+}
+
+static int l_spinbox_get_dec_point_pos(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  uint32_t res = lvgl_call_ret([=]() -> uint32_t { return lv_spinbox_get_dec_point_pos(a0_obj); });
+  lua_pushinteger(L, (lua_Integer) res);
+  return 1;
+}
+
+static int l_spinbox_get_min_value(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  int32_t res = lvgl_call_ret([=]() -> int32_t { return lv_spinbox_get_min_value(a0_obj); });
+  lua_pushinteger(L, (lua_Integer) res);
+  return 1;
+}
+
+static int l_spinbox_get_max_value(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  int32_t res = lvgl_call_ret([=]() -> int32_t { return lv_spinbox_get_max_value(a0_obj); });
+  lua_pushinteger(L, (lua_Integer) res);
+  return 1;
+}
+
+static int l_spinbox_get_digit_step_direction(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  lv_dir_t res = lvgl_call_ret([=]() -> lv_dir_t { return lv_spinbox_get_digit_step_direction(a0_obj); });
+  lua_pushinteger(L, (lua_Integer) res);
+  return 1;
+}
+
+static int l_spinbox_step_next(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_spinbox_step_next(a0_obj); });
+  return 0;
+}
+
+static int l_spinbox_step_prev(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_spinbox_step_prev(a0_obj); });
+  return 0;
+}
+
+static int l_spinbox_increment(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_spinbox_increment(a0_obj); });
+  return 0;
+}
+
+static int l_spinbox_decrement(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_spinbox_decrement(a0_obj); });
+  return 0;
+}
+
+static int l_spinbox_bind_value(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  lv_subject_t * a1_subject = (lv_subject_t *) lua_touserdata(L, 2);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  lv_observer_t * res = lvgl_call_ret([=]() -> lv_observer_t * { return lv_spinbox_bind_value(a0_obj, a1_subject); });
+  if (res) {
+    lua_pushlightuserdata(L, (void *) res);
+  } else {
+    lua_pushnil(L);
+  }
+  return 1;
+}
+
+static int l_spinner_create(lua_State *L) {
+  lv_obj_t * a0_parent = (lv_obj_t *) check_obj(L, 1);
+  if (a0_parent == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  lv_obj_t * res = lvgl_call_ret([=]() -> lv_obj_t * { return lv_spinner_create(a0_parent); });
+  if (res) {
+    lua_pushlightuserdata(L, (void *) res);
+  } else {
+    lua_pushnil(L);
+  }
+  return 1;
+}
+
+static int l_spinner_set_anim_params(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  uint32_t a1_t = (uint32_t) luaL_checkinteger(L, 2);
+  uint32_t a2_angle = (uint32_t) luaL_checkinteger(L, 3);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_spinner_set_anim_params(a0_obj, a1_t, a2_angle); });
+  return 0;
+}
+
+static int l_spinner_set_anim_duration(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  uint32_t a1_t = (uint32_t) luaL_checkinteger(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_spinner_set_anim_duration(a0_obj, a1_t); });
+  return 0;
+}
+
+static int l_spinner_set_arc_sweep(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  uint32_t a1_angle = (uint32_t) luaL_checkinteger(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_spinner_set_arc_sweep(a0_obj, a1_angle); });
+  return 0;
+}
+
+static int l_spinner_get_anim_duration(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  uint32_t res = lvgl_call_ret([=]() -> uint32_t { return lv_spinner_get_anim_duration(a0_obj); });
+  lua_pushinteger(L, (lua_Integer) res);
+  return 1;
+}
+
+static int l_spinner_get_arc_sweep(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  uint32_t res = lvgl_call_ret([=]() -> uint32_t { return lv_spinner_get_arc_sweep(a0_obj); });
+  lua_pushinteger(L, (lua_Integer) res);
+  return 1;
+}
+
+static int l_slider_create(lua_State *L) {
+  lv_obj_t * a0_parent = (lv_obj_t *) check_obj(L, 1);
+  if (a0_parent == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  lv_obj_t * res = lvgl_call_ret([=]() -> lv_obj_t * { return lv_slider_create(a0_parent); });
+  if (res) {
+    lua_pushlightuserdata(L, (void *) res);
+  } else {
+    lua_pushnil(L);
+  }
+  return 1;
+}
+
+static int l_slider_set_value(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  int32_t a1_value = (int32_t) luaL_checkinteger(L, 2);
+  lv_anim_enable_t a2_anim;
+  if (lua_isboolean(L, 3)) {
+    a2_anim = lua_toboolean(L, 3) ? LV_ANIM_ON : LV_ANIM_OFF;
+  } else {
+    a2_anim = (lv_anim_enable_t) luaL_checkinteger(L, 3);
+  }
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_slider_set_value(a0_obj, a1_value, a2_anim); });
+  return 0;
+}
+
+static int l_slider_set_start_value(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  int32_t a1_value = (int32_t) luaL_checkinteger(L, 2);
+  lv_anim_enable_t a2_anim;
+  if (lua_isboolean(L, 3)) {
+    a2_anim = lua_toboolean(L, 3) ? LV_ANIM_ON : LV_ANIM_OFF;
+  } else {
+    a2_anim = (lv_anim_enable_t) luaL_checkinteger(L, 3);
+  }
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_slider_set_start_value(a0_obj, a1_value, a2_anim); });
+  return 0;
+}
+
+static int l_slider_set_range(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  int32_t a1_min = (int32_t) luaL_checkinteger(L, 2);
+  int32_t a2_max = (int32_t) luaL_checkinteger(L, 3);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_slider_set_range(a0_obj, a1_min, a2_max); });
+  return 0;
+}
+
+static int l_slider_set_min_value(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  int32_t a1_min = (int32_t) luaL_checkinteger(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_slider_set_min_value(a0_obj, a1_min); });
+  return 0;
+}
+
+static int l_slider_set_max_value(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  int32_t a1_max = (int32_t) luaL_checkinteger(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_slider_set_max_value(a0_obj, a1_max); });
+  return 0;
+}
+
+static int l_slider_set_mode(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  lv_slider_mode_t a1_mode = (lv_slider_mode_t) luaL_checkinteger(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_slider_set_mode(a0_obj, a1_mode); });
+  return 0;
+}
+
+static int l_slider_set_orientation(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  lv_slider_orientation_t a1_orientation = (lv_slider_orientation_t) luaL_checkinteger(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_slider_set_orientation(a0_obj, a1_orientation); });
+  return 0;
+}
+
+static int l_slider_get_value(lua_State *L) {
+  const lv_obj_t * a0_obj = (const lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  int32_t res = lvgl_call_ret([=]() -> int32_t { return lv_slider_get_value(a0_obj); });
+  lua_pushinteger(L, (lua_Integer) res);
+  return 1;
+}
+
+static int l_slider_get_left_value(lua_State *L) {
+  const lv_obj_t * a0_obj = (const lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  int32_t res = lvgl_call_ret([=]() -> int32_t { return lv_slider_get_left_value(a0_obj); });
+  lua_pushinteger(L, (lua_Integer) res);
+  return 1;
+}
+
+static int l_slider_get_min_value(lua_State *L) {
+  const lv_obj_t * a0_obj = (const lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  int32_t res = lvgl_call_ret([=]() -> int32_t { return lv_slider_get_min_value(a0_obj); });
+  lua_pushinteger(L, (lua_Integer) res);
+  return 1;
+}
+
+static int l_slider_get_max_value(lua_State *L) {
+  const lv_obj_t * a0_obj = (const lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  int32_t res = lvgl_call_ret([=]() -> int32_t { return lv_slider_get_max_value(a0_obj); });
+  lua_pushinteger(L, (lua_Integer) res);
+  return 1;
+}
+
+static int l_slider_is_dragged(lua_State *L) {
+  const lv_obj_t * a0_obj = (const lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  bool res = lvgl_call_ret([=]() -> bool { return lv_slider_is_dragged(a0_obj); });
+  lua_pushboolean(L, res);
+  return 1;
+}
+
+static int l_slider_get_mode(lua_State *L) {
+  lv_obj_t * a0_slider = (lv_obj_t *) check_obj(L, 1);
+  if (a0_slider == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  lv_slider_mode_t res = lvgl_call_ret([=]() -> lv_slider_mode_t { return lv_slider_get_mode(a0_slider); });
+  lua_pushinteger(L, (lua_Integer) res);
+  return 1;
+}
+
+static int l_slider_get_orientation(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  lv_slider_orientation_t res = lvgl_call_ret([=]() -> lv_slider_orientation_t { return lv_slider_get_orientation(a0_obj); });
+  lua_pushinteger(L, (lua_Integer) res);
+  return 1;
+}
+
+static int l_slider_is_symmetrical(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  bool res = lvgl_call_ret([=]() -> bool { return lv_slider_is_symmetrical(a0_obj); });
+  lua_pushboolean(L, res);
+  return 1;
+}
+
+static int l_slider_bind_value(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  lv_subject_t * a1_subject = (lv_subject_t *) lua_touserdata(L, 2);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  lv_observer_t * res = lvgl_call_ret([=]() -> lv_observer_t * { return lv_slider_bind_value(a0_obj, a1_subject); });
+  if (res) {
+    lua_pushlightuserdata(L, (void *) res);
+  } else {
+    lua_pushnil(L);
+  }
+  return 1;
+}
+
 static void register_lvgl_gen(lua_State *L) {
   lua_pushcfunction(L, l_obj_create);
   lua_setfield(L, -2, "obj_create");
@@ -3041,6 +5784,232 @@ static void register_lvgl_gen(lua_State *L) {
   lua_setfield(L, -2, "obj_has_state");
   lua_pushcfunction(L, l_obj_is_valid);
   lua_setfield(L, -2, "obj_is_valid");
+  lua_pushcfunction(L, l_obj_set_flag);
+  lua_setfield(L, -2, "obj_set_flag");
+  lua_pushcfunction(L, l_obj_set_hidden);
+  lua_setfield(L, -2, "obj_set_hidden");
+  lua_pushcfunction(L, l_obj_set_clickable);
+  lua_setfield(L, -2, "obj_set_clickable");
+  lua_pushcfunction(L, l_obj_set_click_focusable);
+  lua_setfield(L, -2, "obj_set_click_focusable");
+  lua_pushcfunction(L, l_obj_set_checkable);
+  lua_setfield(L, -2, "obj_set_checkable");
+  lua_pushcfunction(L, l_obj_set_scrollable);
+  lua_setfield(L, -2, "obj_set_scrollable");
+  lua_pushcfunction(L, l_obj_set_scroll_elastic);
+  lua_setfield(L, -2, "obj_set_scroll_elastic");
+  lua_pushcfunction(L, l_obj_set_scroll_momentum);
+  lua_setfield(L, -2, "obj_set_scroll_momentum");
+  lua_pushcfunction(L, l_obj_set_scroll_one);
+  lua_setfield(L, -2, "obj_set_scroll_one");
+  lua_pushcfunction(L, l_obj_set_scroll_chain);
+  lua_setfield(L, -2, "obj_set_scroll_chain");
+  lua_pushcfunction(L, l_obj_set_scroll_chain_hor);
+  lua_setfield(L, -2, "obj_set_scroll_chain_hor");
+  lua_pushcfunction(L, l_obj_set_scroll_chain_ver);
+  lua_setfield(L, -2, "obj_set_scroll_chain_ver");
+  lua_pushcfunction(L, l_obj_set_scroll_on_focus);
+  lua_setfield(L, -2, "obj_set_scroll_on_focus");
+  lua_pushcfunction(L, l_obj_set_scroll_with_arrow);
+  lua_setfield(L, -2, "obj_set_scroll_with_arrow");
+  lua_pushcfunction(L, l_obj_set_snappable);
+  lua_setfield(L, -2, "obj_set_snappable");
+  lua_pushcfunction(L, l_obj_set_press_lock);
+  lua_setfield(L, -2, "obj_set_press_lock");
+  lua_pushcfunction(L, l_obj_set_event_bubble);
+  lua_setfield(L, -2, "obj_set_event_bubble");
+  lua_pushcfunction(L, l_obj_set_gesture_bubble);
+  lua_setfield(L, -2, "obj_set_gesture_bubble");
+  lua_pushcfunction(L, l_obj_set_adv_hittest);
+  lua_setfield(L, -2, "obj_set_adv_hittest");
+  lua_pushcfunction(L, l_obj_set_layout);
+  lua_setfield(L, -2, "obj_set_layout");
+  lua_pushcfunction(L, l_obj_set_flex_align);
+  lua_setfield(L, -2, "obj_set_flex_align");
+  lua_pushcfunction(L, l_obj_set_flex_flow);
+  lua_setfield(L, -2, "obj_set_flex_flow");
+  lua_pushcfunction(L, l_obj_set_flex_grow);
+  lua_setfield(L, -2, "obj_set_flex_grow");
+  lua_pushcfunction(L, l_obj_set_grid_dsc_array);
+  lua_setfield(L, -2, "obj_set_grid_dsc_array");
+  lua_pushcfunction(L, l_obj_set_grid_align);
+  lua_setfield(L, -2, "obj_set_grid_align");
+  lua_pushcfunction(L, l_obj_set_grid_cell);
+  lua_setfield(L, -2, "obj_set_grid_cell");
+  lua_pushcfunction(L, l_grid_init);
+  lua_setfield(L, -2, "grid_init");
+  lua_pushcfunction(L, l_grid_fr);
+  lua_setfield(L, -2, "grid_fr");
+  lua_pushcfunction(L, l_obj_set_ignore_layout);
+  lua_setfield(L, -2, "obj_set_ignore_layout");
+  lua_pushcfunction(L, l_obj_set_floating);
+  lua_setfield(L, -2, "obj_set_floating");
+  lua_pushcfunction(L, l_obj_set_flex_in_new_track);
+  lua_setfield(L, -2, "obj_set_flex_in_new_track");
+  lua_pushcfunction(L, l_obj_set_send_draw_task_events);
+  lua_setfield(L, -2, "obj_set_send_draw_task_events");
+  lua_pushcfunction(L, l_obj_set_overflow_visible);
+  lua_setfield(L, -2, "obj_set_overflow_visible");
+  lua_pushcfunction(L, l_obj_set_event_trickle);
+  lua_setfield(L, -2, "obj_set_event_trickle");
+  lua_pushcfunction(L, l_obj_set_state_trickle);
+  lua_setfield(L, -2, "obj_set_state_trickle");
+  lua_pushcfunction(L, l_obj_set_radio_button);
+  lua_setfield(L, -2, "obj_set_radio_button");
+  lua_pushcfunction(L, l_obj_set_state);
+  lua_setfield(L, -2, "obj_set_state");
+  lua_pushcfunction(L, l_obj_set_alt);
+  lua_setfield(L, -2, "obj_set_alt");
+  lua_pushcfunction(L, l_obj_set_checked);
+  lua_setfield(L, -2, "obj_set_checked");
+  lua_pushcfunction(L, l_obj_set_focused);
+  lua_setfield(L, -2, "obj_set_focused");
+  lua_pushcfunction(L, l_obj_set_focus_key);
+  lua_setfield(L, -2, "obj_set_focus_key");
+  lua_pushcfunction(L, l_obj_set_edited);
+  lua_setfield(L, -2, "obj_set_edited");
+  lua_pushcfunction(L, l_obj_set_hovered);
+  lua_setfield(L, -2, "obj_set_hovered");
+  lua_pushcfunction(L, l_obj_set_pressed);
+  lua_setfield(L, -2, "obj_set_pressed");
+  lua_pushcfunction(L, l_obj_set_scrolled);
+  lua_setfield(L, -2, "obj_set_scrolled");
+  lua_pushcfunction(L, l_obj_set_disabled);
+  lua_setfield(L, -2, "obj_set_disabled");
+  lua_pushcfunction(L, l_obj_set_state_user_1);
+  lua_setfield(L, -2, "obj_set_state_user_1");
+  lua_pushcfunction(L, l_obj_set_state_user_2);
+  lua_setfield(L, -2, "obj_set_state_user_2");
+  lua_pushcfunction(L, l_obj_set_state_user_3);
+  lua_setfield(L, -2, "obj_set_state_user_3");
+  lua_pushcfunction(L, l_obj_set_state_user_4);
+  lua_setfield(L, -2, "obj_set_state_user_4");
+  lua_pushcfunction(L, l_obj_remove_state);
+  lua_setfield(L, -2, "obj_remove_state");
+  lua_pushcfunction(L, l_obj_set_user_data);
+  lua_setfield(L, -2, "obj_set_user_data");
+  lua_pushcfunction(L, l_obj_get_user_data);
+  lua_setfield(L, -2, "obj_get_user_data");
+  lua_pushcfunction(L, l_obj_set_user_flag);
+  lua_setfield(L, -2, "obj_set_user_flag");
+  lua_pushcfunction(L, l_obj_get_user_flag);
+  lua_setfield(L, -2, "obj_get_user_flag");
+  lua_pushcfunction(L, l_obj_set_id);
+  lua_setfield(L, -2, "obj_set_id");
+  lua_pushcfunction(L, l_obj_get_id);
+  lua_setfield(L, -2, "obj_get_id");
+  lua_pushcfunction(L, l_obj_assign_id);
+  lua_setfield(L, -2, "obj_assign_id");
+  lua_pushcfunction(L, l_obj_free_id);
+  lua_setfield(L, -2, "obj_free_id");
+  lua_pushcfunction(L, l_obj_id_compare);
+  lua_setfield(L, -2, "obj_id_compare");
+  lua_pushcfunction(L, l_obj_set_name);
+  lua_setfield(L, -2, "obj_set_name");
+  lua_pushcfunction(L, l_obj_get_name);
+  lua_setfield(L, -2, "obj_get_name");
+  lua_pushcfunction(L, l_obj_find_by_name);
+  lua_setfield(L, -2, "obj_find_by_name");
+  lua_pushcfunction(L, l_obj_get_state);
+  lua_setfield(L, -2, "obj_get_state");
+  lua_pushcfunction(L, l_obj_get_group);
+  lua_setfield(L, -2, "obj_get_group");
+  lua_pushcfunction(L, l_obj_get_class);
+  lua_setfield(L, -2, "obj_get_class");
+  lua_pushcfunction(L, l_obj_check_type);
+  lua_setfield(L, -2, "obj_check_type");
+  lua_pushcfunction(L, l_obj_has_class);
+  lua_setfield(L, -2, "obj_has_class");
+  lua_pushcfunction(L, l_obj_is_in_widget_tree);
+  lua_setfield(L, -2, "obj_is_in_widget_tree");
+  lua_pushcfunction(L, l_obj_has_flag_any);
+  lua_setfield(L, -2, "obj_has_flag_any");
+  lua_pushcfunction(L, l_obj_is_hidden);
+  lua_setfield(L, -2, "obj_is_hidden");
+  lua_pushcfunction(L, l_obj_is_clickable);
+  lua_setfield(L, -2, "obj_is_clickable");
+  lua_pushcfunction(L, l_obj_is_click_focusable);
+  lua_setfield(L, -2, "obj_is_click_focusable");
+  lua_pushcfunction(L, l_obj_is_checkable);
+  lua_setfield(L, -2, "obj_is_checkable");
+  lua_pushcfunction(L, l_obj_is_scrollable);
+  lua_setfield(L, -2, "obj_is_scrollable");
+  lua_pushcfunction(L, l_obj_is_scroll_elastic);
+  lua_setfield(L, -2, "obj_is_scroll_elastic");
+  lua_pushcfunction(L, l_obj_is_scroll_momentum);
+  lua_setfield(L, -2, "obj_is_scroll_momentum");
+  lua_pushcfunction(L, l_obj_is_scroll_one);
+  lua_setfield(L, -2, "obj_is_scroll_one");
+  lua_pushcfunction(L, l_obj_is_scroll_chain_hor);
+  lua_setfield(L, -2, "obj_is_scroll_chain_hor");
+  lua_pushcfunction(L, l_obj_is_scroll_chain_ver);
+  lua_setfield(L, -2, "obj_is_scroll_chain_ver");
+  lua_pushcfunction(L, l_obj_is_scroll_on_focus);
+  lua_setfield(L, -2, "obj_is_scroll_on_focus");
+  lua_pushcfunction(L, l_obj_is_scroll_with_arrow);
+  lua_setfield(L, -2, "obj_is_scroll_with_arrow");
+  lua_pushcfunction(L, l_obj_is_snappable);
+  lua_setfield(L, -2, "obj_is_snappable");
+  lua_pushcfunction(L, l_obj_is_press_lock);
+  lua_setfield(L, -2, "obj_is_press_lock");
+  lua_pushcfunction(L, l_obj_is_event_bubble);
+  lua_setfield(L, -2, "obj_is_event_bubble");
+  lua_pushcfunction(L, l_obj_is_gesture_bubble);
+  lua_setfield(L, -2, "obj_is_gesture_bubble");
+  lua_pushcfunction(L, l_obj_is_adv_hittest);
+  lua_setfield(L, -2, "obj_is_adv_hittest");
+  lua_pushcfunction(L, l_obj_is_ignore_layout);
+  lua_setfield(L, -2, "obj_is_ignore_layout");
+  lua_pushcfunction(L, l_obj_is_floating);
+  lua_setfield(L, -2, "obj_is_floating");
+  lua_pushcfunction(L, l_obj_is_flex_in_new_track);
+  lua_setfield(L, -2, "obj_is_flex_in_new_track");
+  lua_pushcfunction(L, l_obj_is_send_draw_task_events);
+  lua_setfield(L, -2, "obj_is_send_draw_task_events");
+  lua_pushcfunction(L, l_obj_is_overflow_visible);
+  lua_setfield(L, -2, "obj_is_overflow_visible");
+  lua_pushcfunction(L, l_obj_is_event_trickle);
+  lua_setfield(L, -2, "obj_is_event_trickle");
+  lua_pushcfunction(L, l_obj_is_state_trickle);
+  lua_setfield(L, -2, "obj_is_state_trickle");
+  lua_pushcfunction(L, l_obj_is_radio_button);
+  lua_setfield(L, -2, "obj_is_radio_button");
+  lua_pushcfunction(L, l_obj_is_alt);
+  lua_setfield(L, -2, "obj_is_alt");
+  lua_pushcfunction(L, l_obj_is_checked);
+  lua_setfield(L, -2, "obj_is_checked");
+  lua_pushcfunction(L, l_obj_is_focused);
+  lua_setfield(L, -2, "obj_is_focused");
+  lua_pushcfunction(L, l_obj_is_focus_key);
+  lua_setfield(L, -2, "obj_is_focus_key");
+  lua_pushcfunction(L, l_obj_is_edited);
+  lua_setfield(L, -2, "obj_is_edited");
+  lua_pushcfunction(L, l_obj_is_hovered);
+  lua_setfield(L, -2, "obj_is_hovered");
+  lua_pushcfunction(L, l_obj_is_pressed);
+  lua_setfield(L, -2, "obj_is_pressed");
+  lua_pushcfunction(L, l_obj_is_scrolled);
+  lua_setfield(L, -2, "obj_is_scrolled");
+  lua_pushcfunction(L, l_obj_is_disabled);
+  lua_setfield(L, -2, "obj_is_disabled");
+  lua_pushcfunction(L, l_obj_is_state_user_1);
+  lua_setfield(L, -2, "obj_is_state_user_1");
+  lua_pushcfunction(L, l_obj_is_state_user_2);
+  lua_setfield(L, -2, "obj_is_state_user_2");
+  lua_pushcfunction(L, l_obj_is_state_user_3);
+  lua_setfield(L, -2, "obj_is_state_user_3");
+  lua_pushcfunction(L, l_obj_is_state_user_4);
+  lua_setfield(L, -2, "obj_is_state_user_4");
+  lua_pushcfunction(L, l_obj_null_on_delete);
+  lua_setfield(L, -2, "obj_null_on_delete");
+  lua_pushcfunction(L, l_obj_remove_delete_cb);
+  lua_setfield(L, -2, "obj_remove_delete_cb");
+  lua_pushcfunction(L, l_obj_add_screen_load_event);
+  lua_setfield(L, -2, "obj_add_screen_load_event");
+  lua_pushcfunction(L, l_obj_add_play_timeline_event);
+  lua_setfield(L, -2, "obj_add_play_timeline_event");
+  lua_pushcfunction(L, l_objid_builtin_destroy);
+  lua_setfield(L, -2, "objid_builtin_destroy");
   lua_pushcfunction(L, l_obj_set_scroll_dir);
   lua_setfield(L, -2, "obj_set_scroll_dir");
   lua_pushcfunction(L, l_obj_set_scrollbar_mode);
@@ -3213,12 +6182,6 @@ static void register_lvgl_gen(lua_State *L) {
   lua_setfield(L, -2, "obj_set_style_base_dir");
   lua_pushcfunction(L, l_flex_init);
   lua_setfield(L, -2, "flex_init");
-  lua_pushcfunction(L, l_obj_set_flex_flow);
-  lua_setfield(L, -2, "obj_set_flex_flow");
-  lua_pushcfunction(L, l_obj_set_flex_align);
-  lua_setfield(L, -2, "obj_set_flex_align");
-  lua_pushcfunction(L, l_obj_set_flex_grow);
-  lua_setfield(L, -2, "obj_set_flex_grow");
   lua_pushcfunction(L, l_style_set_flex_flow);
   lua_setfield(L, -2, "style_set_flex_flow");
   lua_pushcfunction(L, l_style_set_flex_main_place);
@@ -3517,6 +6480,252 @@ static void register_lvgl_gen(lua_State *L) {
   lua_setfield(L, -2, "bar_get_orientation");
   lua_pushcfunction(L, l_bar_is_symmetrical);
   lua_setfield(L, -2, "bar_is_symmetrical");
+  lua_pushcfunction(L, l_switch_create);
+  lua_setfield(L, -2, "switch_create");
+  lua_pushcfunction(L, l_switch_set_orientation);
+  lua_setfield(L, -2, "switch_set_orientation");
+  lua_pushcfunction(L, l_switch_get_orientation);
+  lua_setfield(L, -2, "switch_get_orientation");
+  lua_pushcfunction(L, l_table_create);
+  lua_setfield(L, -2, "table_create");
+  lua_pushcfunction(L, l_table_set_cell_value);
+  lua_setfield(L, -2, "table_set_cell_value");
+  lua_pushcfunction(L, l_table_set_row_count);
+  lua_setfield(L, -2, "table_set_row_count");
+  lua_pushcfunction(L, l_table_set_column_count);
+  lua_setfield(L, -2, "table_set_column_count");
+  lua_pushcfunction(L, l_table_set_column_width);
+  lua_setfield(L, -2, "table_set_column_width");
+  lua_pushcfunction(L, l_table_set_cell_ctrl);
+  lua_setfield(L, -2, "table_set_cell_ctrl");
+  lua_pushcfunction(L, l_table_clear_cell_ctrl);
+  lua_setfield(L, -2, "table_clear_cell_ctrl");
+  lua_pushcfunction(L, l_table_set_cell_user_data);
+  lua_setfield(L, -2, "table_set_cell_user_data");
+  lua_pushcfunction(L, l_table_set_selected_cell);
+  lua_setfield(L, -2, "table_set_selected_cell");
+  lua_pushcfunction(L, l_table_get_cell_value);
+  lua_setfield(L, -2, "table_get_cell_value");
+  lua_pushcfunction(L, l_table_get_row_count);
+  lua_setfield(L, -2, "table_get_row_count");
+  lua_pushcfunction(L, l_table_get_column_count);
+  lua_setfield(L, -2, "table_get_column_count");
+  lua_pushcfunction(L, l_table_get_column_width);
+  lua_setfield(L, -2, "table_get_column_width");
+  lua_pushcfunction(L, l_table_has_cell_ctrl);
+  lua_setfield(L, -2, "table_has_cell_ctrl");
+  lua_pushcfunction(L, l_table_get_cell_user_data);
+  lua_setfield(L, -2, "table_get_cell_user_data");
+  lua_pushcfunction(L, l_tabview_create);
+  lua_setfield(L, -2, "tabview_create");
+  lua_pushcfunction(L, l_tabview_add_tab);
+  lua_setfield(L, -2, "tabview_add_tab");
+  lua_pushcfunction(L, l_tabview_set_tab_text);
+  lua_setfield(L, -2, "tabview_set_tab_text");
+  lua_pushcfunction(L, l_tabview_set_active);
+  lua_setfield(L, -2, "tabview_set_active");
+  lua_pushcfunction(L, l_tabview_set_tab_bar_position);
+  lua_setfield(L, -2, "tabview_set_tab_bar_position");
+  lua_pushcfunction(L, l_tabview_set_tab_bar_size);
+  lua_setfield(L, -2, "tabview_set_tab_bar_size");
+  lua_pushcfunction(L, l_tabview_get_tab_count);
+  lua_setfield(L, -2, "tabview_get_tab_count");
+  lua_pushcfunction(L, l_tabview_get_tab_active);
+  lua_setfield(L, -2, "tabview_get_tab_active");
+  lua_pushcfunction(L, l_tabview_get_tab_button);
+  lua_setfield(L, -2, "tabview_get_tab_button");
+  lua_pushcfunction(L, l_tabview_get_content);
+  lua_setfield(L, -2, "tabview_get_content");
+  lua_pushcfunction(L, l_tabview_get_tab_bar);
+  lua_setfield(L, -2, "tabview_get_tab_bar");
+  lua_pushcfunction(L, l_tabview_get_tab_bar_position);
+  lua_setfield(L, -2, "tabview_get_tab_bar_position");
+  lua_pushcfunction(L, l_qrcode_create);
+  lua_setfield(L, -2, "qrcode_create");
+  lua_pushcfunction(L, l_qrcode_set_size);
+  lua_setfield(L, -2, "qrcode_set_size");
+  lua_pushcfunction(L, l_qrcode_set_dark_color);
+  lua_setfield(L, -2, "qrcode_set_dark_color");
+  lua_pushcfunction(L, l_qrcode_set_light_color);
+  lua_setfield(L, -2, "qrcode_set_light_color");
+  lua_pushcfunction(L, l_qrcode_update);
+  lua_setfield(L, -2, "qrcode_update");
+  lua_pushcfunction(L, l_qrcode_set_data);
+  lua_setfield(L, -2, "qrcode_set_data");
+  lua_pushcfunction(L, l_qrcode_render);
+  lua_setfield(L, -2, "qrcode_render");
+  lua_pushcfunction(L, l_qrcode_set_quiet_zone);
+  lua_setfield(L, -2, "qrcode_set_quiet_zone");
+  lua_pushcfunction(L, l_qrcode_set_update_mode);
+  lua_setfield(L, -2, "qrcode_set_update_mode");
+  lua_pushcfunction(L, l_qrcode_get_update_mode);
+  lua_setfield(L, -2, "qrcode_get_update_mode");
+  lua_pushcfunction(L, l_qrcode_is_render_valid);
+  lua_setfield(L, -2, "qrcode_is_render_valid");
+  lua_pushcfunction(L, l_roller_create);
+  lua_setfield(L, -2, "roller_create");
+  lua_pushcfunction(L, l_roller_set_options);
+  lua_setfield(L, -2, "roller_set_options");
+  lua_pushcfunction(L, l_roller_set_selected);
+  lua_setfield(L, -2, "roller_set_selected");
+  lua_pushcfunction(L, l_roller_set_selected_str);
+  lua_setfield(L, -2, "roller_set_selected_str");
+  lua_pushcfunction(L, l_roller_set_visible_row_count);
+  lua_setfield(L, -2, "roller_set_visible_row_count");
+  lua_pushcfunction(L, l_roller_get_selected);
+  lua_setfield(L, -2, "roller_get_selected");
+  lua_pushcfunction(L, l_roller_get_options);
+  lua_setfield(L, -2, "roller_get_options");
+  lua_pushcfunction(L, l_roller_get_option_count);
+  lua_setfield(L, -2, "roller_get_option_count");
+  lua_pushcfunction(L, l_roller_bind_value);
+  lua_setfield(L, -2, "roller_bind_value");
+  lua_pushcfunction(L, l_imagebutton_create);
+  lua_setfield(L, -2, "imagebutton_create");
+  lua_pushcfunction(L, l_imagebutton_set_src);
+  lua_setfield(L, -2, "imagebutton_set_src");
+  lua_pushcfunction(L, l_imagebutton_set_src_left);
+  lua_setfield(L, -2, "imagebutton_set_src_left");
+  lua_pushcfunction(L, l_imagebutton_set_src_mid);
+  lua_setfield(L, -2, "imagebutton_set_src_mid");
+  lua_pushcfunction(L, l_imagebutton_set_src_right);
+  lua_setfield(L, -2, "imagebutton_set_src_right");
+  lua_pushcfunction(L, l_imagebutton_set_state);
+  lua_setfield(L, -2, "imagebutton_set_state");
+  lua_pushcfunction(L, l_imagebutton_get_src_left);
+  lua_setfield(L, -2, "imagebutton_get_src_left");
+  lua_pushcfunction(L, l_imagebutton_get_src_middle);
+  lua_setfield(L, -2, "imagebutton_get_src_middle");
+  lua_pushcfunction(L, l_imagebutton_get_src_right);
+  lua_setfield(L, -2, "imagebutton_get_src_right");
+  lua_pushcfunction(L, l_checkbox_create);
+  lua_setfield(L, -2, "checkbox_create");
+  lua_pushcfunction(L, l_checkbox_set_text);
+  lua_setfield(L, -2, "checkbox_set_text");
+  lua_pushcfunction(L, l_checkbox_set_text_static);
+  lua_setfield(L, -2, "checkbox_set_text_static");
+  lua_pushcfunction(L, l_checkbox_get_text);
+  lua_setfield(L, -2, "checkbox_get_text");
+  lua_pushcfunction(L, l_canvas_create);
+  lua_setfield(L, -2, "canvas_create");
+  lua_pushcfunction(L, l_canvas_set_buffer);
+  lua_setfield(L, -2, "canvas_set_buffer");
+  lua_pushcfunction(L, l_canvas_set_draw_buf);
+  lua_setfield(L, -2, "canvas_set_draw_buf");
+  lua_pushcfunction(L, l_canvas_set_px);
+  lua_setfield(L, -2, "canvas_set_px");
+  lua_pushcfunction(L, l_canvas_set_palette);
+  lua_setfield(L, -2, "canvas_set_palette");
+  lua_pushcfunction(L, l_canvas_get_draw_buf);
+  lua_setfield(L, -2, "canvas_get_draw_buf");
+  lua_pushcfunction(L, l_canvas_get_px);
+  lua_setfield(L, -2, "canvas_get_px");
+  lua_pushcfunction(L, l_canvas_get_image);
+  lua_setfield(L, -2, "canvas_get_image");
+  lua_pushcfunction(L, l_canvas_get_buf);
+  lua_setfield(L, -2, "canvas_get_buf");
+  lua_pushcfunction(L, l_canvas_copy_buf);
+  lua_setfield(L, -2, "canvas_copy_buf");
+  lua_pushcfunction(L, l_canvas_fill_bg);
+  lua_setfield(L, -2, "canvas_fill_bg");
+  lua_pushcfunction(L, l_canvas_buf_size);
+  lua_setfield(L, -2, "canvas_buf_size");
+  lua_pushcfunction(L, l_spinbox_create);
+  lua_setfield(L, -2, "spinbox_create");
+  lua_pushcfunction(L, l_spinbox_set_value);
+  lua_setfield(L, -2, "spinbox_set_value");
+  lua_pushcfunction(L, l_spinbox_set_rollover);
+  lua_setfield(L, -2, "spinbox_set_rollover");
+  lua_pushcfunction(L, l_spinbox_set_digit_format);
+  lua_setfield(L, -2, "spinbox_set_digit_format");
+  lua_pushcfunction(L, l_spinbox_set_digit_count);
+  lua_setfield(L, -2, "spinbox_set_digit_count");
+  lua_pushcfunction(L, l_spinbox_set_dec_point_pos);
+  lua_setfield(L, -2, "spinbox_set_dec_point_pos");
+  lua_pushcfunction(L, l_spinbox_set_step);
+  lua_setfield(L, -2, "spinbox_set_step");
+  lua_pushcfunction(L, l_spinbox_set_range);
+  lua_setfield(L, -2, "spinbox_set_range");
+  lua_pushcfunction(L, l_spinbox_set_min_value);
+  lua_setfield(L, -2, "spinbox_set_min_value");
+  lua_pushcfunction(L, l_spinbox_set_max_value);
+  lua_setfield(L, -2, "spinbox_set_max_value");
+  lua_pushcfunction(L, l_spinbox_set_cursor_pos);
+  lua_setfield(L, -2, "spinbox_set_cursor_pos");
+  lua_pushcfunction(L, l_spinbox_set_digit_step_direction);
+  lua_setfield(L, -2, "spinbox_set_digit_step_direction");
+  lua_pushcfunction(L, l_spinbox_get_rollover);
+  lua_setfield(L, -2, "spinbox_get_rollover");
+  lua_pushcfunction(L, l_spinbox_get_value);
+  lua_setfield(L, -2, "spinbox_get_value");
+  lua_pushcfunction(L, l_spinbox_get_step);
+  lua_setfield(L, -2, "spinbox_get_step");
+  lua_pushcfunction(L, l_spinbox_get_digit_count);
+  lua_setfield(L, -2, "spinbox_get_digit_count");
+  lua_pushcfunction(L, l_spinbox_get_dec_point_pos);
+  lua_setfield(L, -2, "spinbox_get_dec_point_pos");
+  lua_pushcfunction(L, l_spinbox_get_min_value);
+  lua_setfield(L, -2, "spinbox_get_min_value");
+  lua_pushcfunction(L, l_spinbox_get_max_value);
+  lua_setfield(L, -2, "spinbox_get_max_value");
+  lua_pushcfunction(L, l_spinbox_get_digit_step_direction);
+  lua_setfield(L, -2, "spinbox_get_digit_step_direction");
+  lua_pushcfunction(L, l_spinbox_step_next);
+  lua_setfield(L, -2, "spinbox_step_next");
+  lua_pushcfunction(L, l_spinbox_step_prev);
+  lua_setfield(L, -2, "spinbox_step_prev");
+  lua_pushcfunction(L, l_spinbox_increment);
+  lua_setfield(L, -2, "spinbox_increment");
+  lua_pushcfunction(L, l_spinbox_decrement);
+  lua_setfield(L, -2, "spinbox_decrement");
+  lua_pushcfunction(L, l_spinbox_bind_value);
+  lua_setfield(L, -2, "spinbox_bind_value");
+  lua_pushcfunction(L, l_spinner_create);
+  lua_setfield(L, -2, "spinner_create");
+  lua_pushcfunction(L, l_spinner_set_anim_params);
+  lua_setfield(L, -2, "spinner_set_anim_params");
+  lua_pushcfunction(L, l_spinner_set_anim_duration);
+  lua_setfield(L, -2, "spinner_set_anim_duration");
+  lua_pushcfunction(L, l_spinner_set_arc_sweep);
+  lua_setfield(L, -2, "spinner_set_arc_sweep");
+  lua_pushcfunction(L, l_spinner_get_anim_duration);
+  lua_setfield(L, -2, "spinner_get_anim_duration");
+  lua_pushcfunction(L, l_spinner_get_arc_sweep);
+  lua_setfield(L, -2, "spinner_get_arc_sweep");
+  lua_pushcfunction(L, l_slider_create);
+  lua_setfield(L, -2, "slider_create");
+  lua_pushcfunction(L, l_slider_set_value);
+  lua_setfield(L, -2, "slider_set_value");
+  lua_pushcfunction(L, l_slider_set_start_value);
+  lua_setfield(L, -2, "slider_set_start_value");
+  lua_pushcfunction(L, l_slider_set_range);
+  lua_setfield(L, -2, "slider_set_range");
+  lua_pushcfunction(L, l_slider_set_min_value);
+  lua_setfield(L, -2, "slider_set_min_value");
+  lua_pushcfunction(L, l_slider_set_max_value);
+  lua_setfield(L, -2, "slider_set_max_value");
+  lua_pushcfunction(L, l_slider_set_mode);
+  lua_setfield(L, -2, "slider_set_mode");
+  lua_pushcfunction(L, l_slider_set_orientation);
+  lua_setfield(L, -2, "slider_set_orientation");
+  lua_pushcfunction(L, l_slider_get_value);
+  lua_setfield(L, -2, "slider_get_value");
+  lua_pushcfunction(L, l_slider_get_left_value);
+  lua_setfield(L, -2, "slider_get_left_value");
+  lua_pushcfunction(L, l_slider_get_min_value);
+  lua_setfield(L, -2, "slider_get_min_value");
+  lua_pushcfunction(L, l_slider_get_max_value);
+  lua_setfield(L, -2, "slider_get_max_value");
+  lua_pushcfunction(L, l_slider_is_dragged);
+  lua_setfield(L, -2, "slider_is_dragged");
+  lua_pushcfunction(L, l_slider_get_mode);
+  lua_setfield(L, -2, "slider_get_mode");
+  lua_pushcfunction(L, l_slider_get_orientation);
+  lua_setfield(L, -2, "slider_get_orientation");
+  lua_pushcfunction(L, l_slider_is_symmetrical);
+  lua_setfield(L, -2, "slider_is_symmetrical");
+  lua_pushcfunction(L, l_slider_bind_value);
+  lua_setfield(L, -2, "slider_bind_value");
 
   // LVGL integer macros and enum constants
   set_int_field(L, "ALIGN_BOTTOM_LEFT", LV_ALIGN_BOTTOM_LEFT);
@@ -3541,7 +6750,7 @@ static void register_lvgl_gen(lua_State *L) {
   set_int_field(L, "ALIGN_TOP_LEFT", LV_ALIGN_TOP_LEFT);
   set_int_field(L, "ALIGN_TOP_MID", LV_ALIGN_TOP_MID);
   set_int_field(L, "ALIGN_TOP_RIGHT", LV_ALIGN_TOP_RIGHT);
-#if (LV_USE_ANIMIMG != 0)
+#if (LV_USE_ANIMIMG)
   set_int_field(L, "ANIM_IMAGE_PART_MAIN", LV_ANIM_IMAGE_PART_MAIN);
 #endif
 #if (LV_USE_ARCLABEL != 0)
@@ -3579,6 +6788,18 @@ static void register_lvgl_gen(lua_State *L) {
 #endif
 #if (LV_USE_ARC != 0)
   set_int_field(L, "ARC_MODE_SYMMETRICAL", LV_ARC_MODE_SYMMETRICAL);
+#endif
+#if (LV_USE_BARCODE)
+  set_int_field(L, "BARCODE_ENCODING_CODE128_GS1", LV_BARCODE_ENCODING_CODE128_GS1);
+#endif
+#if (LV_USE_BARCODE)
+  set_int_field(L, "BARCODE_ENCODING_CODE128_RAW", LV_BARCODE_ENCODING_CODE128_RAW);
+#endif
+#if (LV_USE_BARCODE)
+  set_int_field(L, "BARCODE_UPDATE_MODE_DEFERRED", LV_BARCODE_UPDATE_MODE_DEFERRED);
+#endif
+#if (LV_USE_BARCODE)
+  set_int_field(L, "BARCODE_UPDATE_MODE_IMMEDIATE", LV_BARCODE_UPDATE_MODE_IMMEDIATE);
 #endif
 #if (LV_USE_BAR != 0)
   set_int_field(L, "BAR_MODE_NORMAL", LV_BAR_MODE_NORMAL);
@@ -3761,12 +6982,6 @@ static void register_lvgl_gen(lua_State *L) {
   set_int_field(L, "COLOR_FORMAT_I444", LV_COLOR_FORMAT_I444);
   set_int_field(L, "COLOR_FORMAT_I8", LV_COLOR_FORMAT_I8);
   set_int_field(L, "COLOR_FORMAT_L8", LV_COLOR_FORMAT_L8);
-#if (LV_COLOR_DEPTH == 1)
-  set_int_field(L, "COLOR_FORMAT_NATIVE", LV_COLOR_FORMAT_NATIVE);
-#endif
-#if (LV_COLOR_DEPTH == 1)
-  set_int_field(L, "COLOR_FORMAT_NATIVE_WITH_ALPHA", LV_COLOR_FORMAT_NATIVE_WITH_ALPHA);
-#endif
   set_int_field(L, "COLOR_FORMAT_NEMA_TSC12", LV_COLOR_FORMAT_NEMA_TSC12);
   set_int_field(L, "COLOR_FORMAT_NEMA_TSC12A", LV_COLOR_FORMAT_NEMA_TSC12A);
   set_int_field(L, "COLOR_FORMAT_NEMA_TSC4", LV_COLOR_FORMAT_NEMA_TSC4);
@@ -3808,25 +7023,8 @@ static void register_lvgl_gen(lua_State *L) {
   set_int_field(L, "DISPLAY_ROTATION_180", LV_DISPLAY_ROTATION_180);
   set_int_field(L, "DISPLAY_ROTATION_270", LV_DISPLAY_ROTATION_270);
   set_int_field(L, "DISPLAY_ROTATION_90", LV_DISPLAY_ROTATION_90);
-#if (LV_USE_DRAW_EVE)
-  set_int_field(L, "DRAW_EVE_OPERATION_CS_ASSERT", LV_DRAW_EVE_OPERATION_CS_ASSERT);
-#endif
-#if (LV_USE_DRAW_EVE)
-  set_int_field(L, "DRAW_EVE_OPERATION_CS_DEASSERT", LV_DRAW_EVE_OPERATION_CS_DEASSERT);
-#endif
-#if (LV_USE_DRAW_EVE)
-  set_int_field(L, "DRAW_EVE_OPERATION_POWERDOWN_CLEAR", LV_DRAW_EVE_OPERATION_POWERDOWN_CLEAR);
-#endif
-#if (LV_USE_DRAW_EVE)
-  set_int_field(L, "DRAW_EVE_OPERATION_POWERDOWN_SET", LV_DRAW_EVE_OPERATION_POWERDOWN_SET);
-#endif
-#if (LV_USE_DRAW_EVE)
-  set_int_field(L, "DRAW_EVE_OPERATION_SPI_RECEIVE", LV_DRAW_EVE_OPERATION_SPI_RECEIVE);
-#endif
-#if (LV_USE_DRAW_EVE)
-  set_int_field(L, "DRAW_EVE_OPERATION_SPI_SEND", LV_DRAW_EVE_OPERATION_SPI_SEND);
-#endif
   set_int_field(L, "DRAW_TASK_STATE_BLOCKED", LV_DRAW_TASK_STATE_BLOCKED);
+  set_int_field(L, "DRAW_TASK_STATE_FAILED", LV_DRAW_TASK_STATE_FAILED);
   set_int_field(L, "DRAW_TASK_STATE_FINISHED", LV_DRAW_TASK_STATE_FINISHED);
   set_int_field(L, "DRAW_TASK_STATE_IN_PROGRESS", LV_DRAW_TASK_STATE_IN_PROGRESS);
   set_int_field(L, "DRAW_TASK_STATE_QUEUED", LV_DRAW_TASK_STATE_QUEUED);
@@ -3853,6 +7051,7 @@ static void register_lvgl_gen(lua_State *L) {
 #endif
   set_int_field(L, "EVENT_ALL", LV_EVENT_ALL);
   set_int_field(L, "EVENT_CANCEL", LV_EVENT_CANCEL);
+  set_int_field(L, "EVENT_CHECKED", LV_EVENT_CHECKED);
   set_int_field(L, "EVENT_CHILD_CHANGED", LV_EVENT_CHILD_CHANGED);
   set_int_field(L, "EVENT_CHILD_CREATED", LV_EVENT_CHILD_CREATED);
   set_int_field(L, "EVENT_CHILD_DELETED", LV_EVENT_CHILD_DELETED);
@@ -3876,6 +7075,10 @@ static void register_lvgl_gen(lua_State *L) {
   set_int_field(L, "EVENT_FLUSH_WAIT_START", LV_EVENT_FLUSH_WAIT_START);
   set_int_field(L, "EVENT_FOCUSED", LV_EVENT_FOCUSED);
   set_int_field(L, "EVENT_GESTURE", LV_EVENT_GESTURE);
+  set_int_field(L, "EVENT_GESTURE_DOWN", LV_EVENT_GESTURE_DOWN);
+  set_int_field(L, "EVENT_GESTURE_LEFT", LV_EVENT_GESTURE_LEFT);
+  set_int_field(L, "EVENT_GESTURE_RIGHT", LV_EVENT_GESTURE_RIGHT);
+  set_int_field(L, "EVENT_GESTURE_UP", LV_EVENT_GESTURE_UP);
   set_int_field(L, "EVENT_GET_SELF_SIZE", LV_EVENT_GET_SELF_SIZE);
   set_int_field(L, "EVENT_HIT_TEST", LV_EVENT_HIT_TEST);
   set_int_field(L, "EVENT_HOVER_LEAVE", LV_EVENT_HOVER_LEAVE);
@@ -3885,6 +7088,7 @@ static void register_lvgl_gen(lua_State *L) {
   set_int_field(L, "EVENT_INVALIDATE_AREA", LV_EVENT_INVALIDATE_AREA);
   set_int_field(L, "EVENT_KEY", LV_EVENT_KEY);
   set_int_field(L, "EVENT_LAST", LV_EVENT_LAST);
+  set_int_field(L, "EVENT_LAST_CUSTOM", LV_EVENT_LAST_CUSTOM);
   set_int_field(L, "EVENT_LAYOUT_CHANGED", LV_EVENT_LAYOUT_CHANGED);
   set_int_field(L, "EVENT_LEAVE", LV_EVENT_LEAVE);
   set_int_field(L, "EVENT_LONG_PRESSED", LV_EVENT_LONG_PRESSED);
@@ -3918,10 +7122,15 @@ static void register_lvgl_gen(lua_State *L) {
   set_int_field(L, "EVENT_SIZE_CHANGED", LV_EVENT_SIZE_CHANGED);
   set_int_field(L, "EVENT_STATE_CHANGED", LV_EVENT_STATE_CHANGED);
   set_int_field(L, "EVENT_STYLE_CHANGED", LV_EVENT_STYLE_CHANGED);
+  set_int_field(L, "EVENT_SYNC_FINISH", LV_EVENT_SYNC_FINISH);
+  set_int_field(L, "EVENT_SYNC_START", LV_EVENT_SYNC_START);
+  set_int_field(L, "EVENT_SYNC_WAIT_FINISH", LV_EVENT_SYNC_WAIT_FINISH);
+  set_int_field(L, "EVENT_SYNC_WAIT_START", LV_EVENT_SYNC_WAIT_START);
 #if (LV_USE_TRANSLATION)
   set_int_field(L, "EVENT_TRANSLATION_LANGUAGE_CHANGED", LV_EVENT_TRANSLATION_LANGUAGE_CHANGED);
 #endif
   set_int_field(L, "EVENT_TRIPLE_CLICKED", LV_EVENT_TRIPLE_CLICKED);
+  set_int_field(L, "EVENT_UNCHECKED", LV_EVENT_UNCHECKED);
   set_int_field(L, "EVENT_UPDATE_LAYOUT_COMPLETED", LV_EVENT_UPDATE_LAYOUT_COMPLETED);
   set_int_field(L, "EVENT_VALUE_CHANGED", LV_EVENT_VALUE_CHANGED);
   set_int_field(L, "EVENT_VSYNC", LV_EVENT_VSYNC);
@@ -3949,6 +7158,21 @@ static void register_lvgl_gen(lua_State *L) {
 #endif
 #if (LV_USE_FILE_EXPLORER != 0) && (LV_FILE_EXPLORER_QUICK_ACCESS)
   set_int_field(L, "EXPLORER_VIDEO_DIR", LV_EXPLORER_VIDEO_DIR);
+#endif
+#if (LV_USE_FFMPEG)
+  set_int_field(L, "FFMPEG_PLAYER_CMD_LAST", LV_FFMPEG_PLAYER_CMD_LAST);
+#endif
+#if (LV_USE_FFMPEG)
+  set_int_field(L, "FFMPEG_PLAYER_CMD_PAUSE", LV_FFMPEG_PLAYER_CMD_PAUSE);
+#endif
+#if (LV_USE_FFMPEG)
+  set_int_field(L, "FFMPEG_PLAYER_CMD_RESUME", LV_FFMPEG_PLAYER_CMD_RESUME);
+#endif
+#if (LV_USE_FFMPEG)
+  set_int_field(L, "FFMPEG_PLAYER_CMD_START", LV_FFMPEG_PLAYER_CMD_START);
+#endif
+#if (LV_USE_FFMPEG)
+  set_int_field(L, "FFMPEG_PLAYER_CMD_STOP", LV_FFMPEG_PLAYER_CMD_STOP);
 #endif
 #if (LV_USE_FLEX)
   set_int_field(L, "FLEX_ALIGN_CENTER", LV_FLEX_ALIGN_CENTER);
@@ -4024,6 +7248,36 @@ static void register_lvgl_gen(lua_State *L) {
   set_int_field(L, "FONT_SUBPX_HOR", LV_FONT_SUBPX_HOR);
   set_int_field(L, "FONT_SUBPX_NONE", LV_FONT_SUBPX_NONE);
   set_int_field(L, "FONT_SUBPX_VER", LV_FONT_SUBPX_VER);
+#if (LV_USE_FREETYPE)
+  set_int_field(L, "FREETYPE_FONT_RENDER_MODE_BITMAP", LV_FREETYPE_FONT_RENDER_MODE_BITMAP);
+#endif
+#if (LV_USE_FREETYPE)
+  set_int_field(L, "FREETYPE_FONT_RENDER_MODE_OUTLINE", LV_FREETYPE_FONT_RENDER_MODE_OUTLINE);
+#endif
+#if (LV_USE_FREETYPE)
+  set_int_field(L, "FREETYPE_FONT_STYLE_BOLD", LV_FREETYPE_FONT_STYLE_BOLD);
+#endif
+#if (LV_USE_FREETYPE)
+  set_int_field(L, "FREETYPE_FONT_STYLE_ITALIC", LV_FREETYPE_FONT_STYLE_ITALIC);
+#endif
+#if (LV_USE_FREETYPE)
+  set_int_field(L, "FREETYPE_FONT_STYLE_NORMAL", LV_FREETYPE_FONT_STYLE_NORMAL);
+#endif
+#if (LV_USE_FREETYPE)
+  set_int_field(L, "FREETYPE_OUTLINE_CONIC_TO", LV_FREETYPE_OUTLINE_CONIC_TO);
+#endif
+#if (LV_USE_FREETYPE)
+  set_int_field(L, "FREETYPE_OUTLINE_CUBIC_TO", LV_FREETYPE_OUTLINE_CUBIC_TO);
+#endif
+#if (LV_USE_FREETYPE)
+  set_int_field(L, "FREETYPE_OUTLINE_END", LV_FREETYPE_OUTLINE_END);
+#endif
+#if (LV_USE_FREETYPE)
+  set_int_field(L, "FREETYPE_OUTLINE_LINE_TO", LV_FREETYPE_OUTLINE_LINE_TO);
+#endif
+#if (LV_USE_FREETYPE)
+  set_int_field(L, "FREETYPE_OUTLINE_MOVE_TO", LV_FREETYPE_OUTLINE_MOVE_TO);
+#endif
   set_int_field(L, "FS_MODE_RD", LV_FS_MODE_RD);
   set_int_field(L, "FS_MODE_WR", LV_FS_MODE_WR);
   set_int_field(L, "FS_RES_BUSY", LV_FS_RES_BUSY);
@@ -4043,6 +7297,21 @@ static void register_lvgl_gen(lua_State *L) {
   set_int_field(L, "FS_SEEK_CUR", LV_FS_SEEK_CUR);
   set_int_field(L, "FS_SEEK_END", LV_FS_SEEK_END);
   set_int_field(L, "FS_SEEK_SET", LV_FS_SEEK_SET);
+#if (LV_USE_GLTF)
+  set_int_field(L, "GLTF_AA_MODE_DYNAMIC", LV_GLTF_AA_MODE_DYNAMIC);
+#endif
+#if (LV_USE_GLTF)
+  set_int_field(L, "GLTF_AA_MODE_OFF", LV_GLTF_AA_MODE_OFF);
+#endif
+#if (LV_USE_GLTF)
+  set_int_field(L, "GLTF_AA_MODE_ON", LV_GLTF_AA_MODE_ON);
+#endif
+#if (LV_USE_GLTF)
+  set_int_field(L, "GLTF_BG_MODE_ENVIRONMENT", LV_GLTF_BG_MODE_ENVIRONMENT);
+#endif
+#if (LV_USE_GLTF)
+  set_int_field(L, "GLTF_BG_MODE_SOLID", LV_GLTF_BG_MODE_SOLID);
+#endif
   set_int_field(L, "GRAD_DIR_CONICAL", LV_GRAD_DIR_CONICAL);
   set_int_field(L, "GRAD_DIR_HOR", LV_GRAD_DIR_HOR);
   set_int_field(L, "GRAD_DIR_LINEAR", LV_GRAD_DIR_LINEAR);
@@ -4090,6 +7359,36 @@ static void register_lvgl_gen(lua_State *L) {
 #endif
   set_int_field(L, "GROUP_REFOCUS_POLICY_NEXT", LV_GROUP_REFOCUS_POLICY_NEXT);
   set_int_field(L, "GROUP_REFOCUS_POLICY_PREV", LV_GROUP_REFOCUS_POLICY_PREV);
+#if (LV_USE_GSTREAMER)
+  set_int_field(L, "GSTREAMER_STATE_NULL", LV_GSTREAMER_STATE_NULL);
+#endif
+#if (LV_USE_GSTREAMER)
+  set_int_field(L, "GSTREAMER_STATE_PAUSED", LV_GSTREAMER_STATE_PAUSED);
+#endif
+#if (LV_USE_GSTREAMER)
+  set_int_field(L, "GSTREAMER_STATE_PLAYING", LV_GSTREAMER_STATE_PLAYING);
+#endif
+#if (LV_USE_GSTREAMER)
+  set_int_field(L, "GSTREAMER_STATE_READY", LV_GSTREAMER_STATE_READY);
+#endif
+#if (LV_USE_GSTREAMER)
+  set_int_field(L, "GSTREAMER_STREAM_STATE_END", LV_GSTREAMER_STREAM_STATE_END);
+#endif
+#if (LV_USE_GSTREAMER)
+  set_int_field(L, "GSTREAMER_STREAM_STATE_INVALID", LV_GSTREAMER_STREAM_STATE_INVALID);
+#endif
+#if (LV_USE_GSTREAMER)
+  set_int_field(L, "GSTREAMER_STREAM_STATE_PAUSE", LV_GSTREAMER_STREAM_STATE_PAUSE);
+#endif
+#if (LV_USE_GSTREAMER)
+  set_int_field(L, "GSTREAMER_STREAM_STATE_PLAY", LV_GSTREAMER_STREAM_STATE_PLAY);
+#endif
+#if (LV_USE_GSTREAMER)
+  set_int_field(L, "GSTREAMER_STREAM_STATE_START", LV_GSTREAMER_STREAM_STATE_START);
+#endif
+#if (LV_USE_GSTREAMER)
+  set_int_field(L, "GSTREAMER_STREAM_STATE_STOP", LV_GSTREAMER_STREAM_STATE_STOP);
+#endif
 #if (LV_USE_IMAGEBUTTON != 0)
   set_int_field(L, "IMAGEBUTTON_STATE_CHECKED_DISABLED", LV_IMAGEBUTTON_STATE_CHECKED_DISABLED);
 #endif
@@ -4125,6 +7424,9 @@ static void register_lvgl_gen(lua_State *L) {
 #endif
 #if (LV_USE_IMAGE != 0)
   set_int_field(L, "IMAGE_ALIGN_CONTAIN", LV_IMAGE_ALIGN_CONTAIN);
+#endif
+#if (LV_USE_IMAGE != 0)
+  set_int_field(L, "IMAGE_ALIGN_CONTAIN_DOWNSCALE", LV_IMAGE_ALIGN_CONTAIN_DOWNSCALE);
 #endif
 #if (LV_USE_IMAGE != 0)
   set_int_field(L, "IMAGE_ALIGN_COVER", LV_IMAGE_ALIGN_COVER);
@@ -4390,7 +7692,7 @@ static void register_lvgl_gen(lua_State *L) {
   set_int_field(L, "PART_MAIN", LV_PART_MAIN);
   set_int_field(L, "PART_SCROLLBAR", LV_PART_SCROLLBAR);
   set_int_field(L, "PART_SELECTED", LV_PART_SELECTED);
-#if (LV_USE_ANIMIMG != 0) && (LV_USE_OBJ_PROPERTY)
+#if (LV_USE_ANIMIMG) && (LV_USE_OBJ_PROPERTY)
   set_int_field(L, "PROPERTY_ANIMIMAGE_END", LV_PROPERTY_ANIMIMAGE_END);
 #endif
 #if (LV_USE_OBJ_PROPERTY)
@@ -4498,7 +7800,7 @@ static void register_lvgl_gen(lua_State *L) {
 #if (LV_USE_OBJ_PROPERTY)
   set_int_field(L, "PROPERTY_SCALE_START", LV_PROPERTY_SCALE_START);
 #endif
-#if (LV_USE_SLIDER != 0) && (LV_USE_OBJ_PROPERTY)
+#if (LV_USE_SLIDER) && (LV_USE_OBJ_PROPERTY)
   set_int_field(L, "PROPERTY_SLIDER_END", LV_PROPERTY_SLIDER_END);
 #endif
 #if (LV_USE_OBJ_PROPERTY)
@@ -4549,7 +7851,7 @@ static void register_lvgl_gen(lua_State *L) {
 #if (LV_USE_OBJ_PROPERTY)
   set_int_field(L, "PROPERTY_TEXTAREA_START", LV_PROPERTY_TEXTAREA_START);
 #endif
-#if (LV_USE_BUTTONMATRIX != 0) && (LV_USE_OBJ_PROPERTY)
+#if (LV_USE_OBJ_PROPERTY)
   set_int_field(L, "PROPERTY_TYPE_BOOL", LV_PROPERTY_TYPE_BOOL);
 #endif
 #if (LV_USE_OBJ_PROPERTY)
@@ -4579,16 +7881,35 @@ static void register_lvgl_gen(lua_State *L) {
 #if (LV_USE_ARC != 0) && (LV_USE_OBJ_PROPERTY)
   set_int_field(L, "PROPERTY_TYPE_PRECISE", LV_PROPERTY_TYPE_PRECISE);
 #endif
-#if (LV_USE_LABEL != 0) && (LV_USE_OBJ_PROPERTY)
+#if (LV_USE_OBJ_PROPERTY) && (LV_USE_OBJ_NAME)
   set_int_field(L, "PROPERTY_TYPE_TEXT", LV_PROPERTY_TYPE_TEXT);
 #endif
-  set_int_field(L, "RB_COLOR_BLACK", LV_RB_COLOR_BLACK);
-  set_int_field(L, "RB_COLOR_RED", LV_RB_COLOR_RED);
+#if (LV_USE_QRCODE)
+  set_int_field(L, "QRCODE_UPDATE_MODE_DEFERRED", LV_QRCODE_UPDATE_MODE_DEFERRED);
+#endif
+#if (LV_USE_QRCODE)
+  set_int_field(L, "QRCODE_UPDATE_MODE_IMMEDIATE", LV_QRCODE_UPDATE_MODE_IMMEDIATE);
+#endif
 #if (!defined(__ASSEMBLY__))
   set_int_field(L, "RESULT_INVALID", LV_RESULT_INVALID);
 #endif
 #if (!defined(__ASSEMBLY__))
   set_int_field(L, "RESULT_OK", LV_RESULT_OK);
+#endif
+#if (LV_USE_RLOTTIE)
+  set_int_field(L, "RLOTTIE_CTRL_BACKWARD", LV_RLOTTIE_CTRL_BACKWARD);
+#endif
+#if (LV_USE_RLOTTIE)
+  set_int_field(L, "RLOTTIE_CTRL_FORWARD", LV_RLOTTIE_CTRL_FORWARD);
+#endif
+#if (LV_USE_RLOTTIE)
+  set_int_field(L, "RLOTTIE_CTRL_LOOP", LV_RLOTTIE_CTRL_LOOP);
+#endif
+#if (LV_USE_RLOTTIE)
+  set_int_field(L, "RLOTTIE_CTRL_PAUSE", LV_RLOTTIE_CTRL_PAUSE);
+#endif
+#if (LV_USE_RLOTTIE)
+  set_int_field(L, "RLOTTIE_CTRL_PLAY", LV_RLOTTIE_CTRL_PLAY);
 #endif
 #if (LV_USE_ROLLER != 0)
   set_int_field(L, "ROLLER_MODE_INFINITE", LV_ROLLER_MODE_INFINITE);
@@ -4641,22 +7962,22 @@ static void register_lvgl_gen(lua_State *L) {
   set_int_field(L, "SCROLL_SNAP_END", LV_SCROLL_SNAP_END);
   set_int_field(L, "SCROLL_SNAP_NONE", LV_SCROLL_SNAP_NONE);
   set_int_field(L, "SCROLL_SNAP_START", LV_SCROLL_SNAP_START);
-#if (LV_USE_SLIDER != 0)
+#if (LV_USE_SLIDER)
   set_int_field(L, "SLIDER_MODE_NORMAL", LV_SLIDER_MODE_NORMAL);
 #endif
-#if (LV_USE_SLIDER != 0)
+#if (LV_USE_SLIDER)
   set_int_field(L, "SLIDER_MODE_RANGE", LV_SLIDER_MODE_RANGE);
 #endif
-#if (LV_USE_SLIDER != 0)
+#if (LV_USE_SLIDER)
   set_int_field(L, "SLIDER_MODE_SYMMETRICAL", LV_SLIDER_MODE_SYMMETRICAL);
 #endif
-#if (LV_USE_SLIDER != 0)
+#if (LV_USE_SLIDER)
   set_int_field(L, "SLIDER_ORIENTATION_AUTO", LV_SLIDER_ORIENTATION_AUTO);
 #endif
-#if (LV_USE_SLIDER != 0)
+#if (LV_USE_SLIDER)
   set_int_field(L, "SLIDER_ORIENTATION_HORIZONTAL", LV_SLIDER_ORIENTATION_HORIZONTAL);
 #endif
-#if (LV_USE_SLIDER != 0)
+#if (LV_USE_SLIDER)
   set_int_field(L, "SLIDER_ORIENTATION_VERTICAL", LV_SLIDER_ORIENTATION_VERTICAL);
 #endif
 #if (LV_USE_SPAN != 0)
@@ -4874,6 +8195,7 @@ static void register_lvgl_gen(lua_State *L) {
   set_int_field(L, "STYLE_TEXT_COLOR", LV_STYLE_TEXT_COLOR);
   set_int_field(L, "STYLE_TEXT_DECOR", LV_STYLE_TEXT_DECOR);
   set_int_field(L, "STYLE_TEXT_FONT", LV_STYLE_TEXT_FONT);
+  set_int_field(L, "STYLE_TEXT_LEADING_TRIM", LV_STYLE_TEXT_LEADING_TRIM);
   set_int_field(L, "STYLE_TEXT_LETTER_SPACE", LV_STYLE_TEXT_LETTER_SPACE);
   set_int_field(L, "STYLE_TEXT_LINE_SPACE", LV_STYLE_TEXT_LINE_SPACE);
   set_int_field(L, "STYLE_TEXT_OPA", LV_STYLE_TEXT_OPA);
@@ -4962,8 +8284,11 @@ static void register_lvgl_gen(lua_State *L) {
   set_int_field(L, "TEXT_FLAG_FIT", LV_TEXT_FLAG_FIT);
   set_int_field(L, "TEXT_FLAG_NONE", LV_TEXT_FLAG_NONE);
   set_int_field(L, "TEXT_FLAG_RECOLOR", LV_TEXT_FLAG_RECOLOR);
-  set_int_field(L, "TREE_WALK_POST_ORDER", LV_TREE_WALK_POST_ORDER);
-  set_int_field(L, "TREE_WALK_PRE_ORDER", LV_TREE_WALK_PRE_ORDER);
+  set_int_field(L, "TEXT_LEADING_TRIM_CAPITAL", LV_TEXT_LEADING_TRIM_CAPITAL);
+  set_int_field(L, "TEXT_LEADING_TRIM_CAPITAL_BASELINE", LV_TEXT_LEADING_TRIM_CAPITAL_BASELINE);
+  set_int_field(L, "TEXT_LEADING_TRIM_LOWER", LV_TEXT_LEADING_TRIM_LOWER);
+  set_int_field(L, "TEXT_LEADING_TRIM_LOWER_BASELINE", LV_TEXT_LEADING_TRIM_LOWER_BASELINE);
+  set_int_field(L, "TEXT_LEADING_TRIM_NONE", LV_TEXT_LEADING_TRIM_NONE);
 #if (LV_USE_VECTOR_GRAPHIC)
   set_int_field(L, "VECTOR_BLEND_ADDITIVE", LV_VECTOR_BLEND_ADDITIVE);
 #endif

@@ -337,6 +337,47 @@ Lemonade UI 辅助接口：
 - `msgbox_create`、`msgbox_close`
 - `btnmatrix_create` 及 `btnmatrix_*`
 - `bar_create` 及 `bar_*`
+- `switch_create`、`switch_set_orientation`、`switch_get_orientation`
+- `checkbox_create`、`checkbox_set_text`
+- `slider_create` 及 `slider_*`（`slider_set_value`、`slider_set_range`、`slider_set_mode`、`slider_get_value`……）
+- `spinbox_create` 及 `spinbox_*`（`spinbox_set_value`、`spinbox_set_range`、`spinbox_increment`……）
+- `spinner_create`、`spinner_set_anim_params`
+- `roller_create` 及 `roller_*`（`roller_set_options`、`roller_set_selected`、`roller_get_selected`……）
+- `table_create` 及 `table_*`（`table_set_cell_value`、`table_set_row_count`、`table_set_cell_ctrl`……）
+- `tabview_create` 及 `tabview_*`（`tabview_add_tab`、`tabview_set_active`、`tabview_get_content`……）
+- `imagebutton_create` 及 `imagebutton_*`（`imagebutton_set_src`、`imagebutton_set_state`……）
+- `qrcode_create` 及 `qrcode_*`（`qrcode_set_data`、`qrcode_set_size`……）
+- `canvas_create` 及 `canvas_*`（见下）
+
+数据绑定（subject）：
+
+```lua
+local s = lv.subject_int(50)          -- 整数 subject，参数是初值
+lv.slider_set_range(slider, 0, 100)
+lv.slider_bind_value(slider, s)       -- 拖动滑块写回 subject，subject 变化也会更新滑块
+lv.subject_set(s, 80)                 -- 程序里改值
+local v = lv.subject_get(s)           -- 80
+```
+
+- `subject_int([init]) -> subject|nil`、`subject_set(subject, value)`、`subject_get(subject) -> integer`
+- subject 的生命周期跟着脚本走：脚本结束时统一删除，挂在控件上的 observer 一并摘掉，不用手动释放。
+- 能绑定的控件函数：`slider_bind_value`、`spinbox_bind_value`、`roller_bind_value`（依赖 `LV_USE_OBSERVER`，本仓库在 `packages/s3_touch/lemonade.yaml` 里打开）。
+
+画布（canvas）：
+
+```lua
+local cv = lv.canvas_create_mem(page, 64, 64)   -- 缓冲由 C 侧申请和托管，默认 RGB565
+lv.canvas_fill_bg(cv, 0xFFFFFF, lv.OPA_COVER)
+lv.canvas_set_px(cv, 10, 10, 0xFF0000, lv.OPA_COVER)
+lv.canvas_draw_rect(cv, 4, 4, 20, 10, 6, 0x00FF00, lv.OPA_COVER)  -- x,y,w,h,radius,color,opa
+local px = lv.canvas_get_px(cv, 10, 10)                           -- 0xAARRGGBB
+```
+
+- `canvas_create_mem(parent, w, h[, color_format]) -> canvas|nil`：缓冲用 `lv_draw_buf_create` 申请，画布删除时自动释放。
+- 颜色约定：`canvas_set_px` / `canvas_fill_bg` / `canvas_draw_rect` 用 `0xRRGGBB`；`canvas_get_px` / `canvas_set_palette` 用 `0xAARRGGBB`。
+- `canvas_copy_from(dst, src, x, y)`：把 src 画布整块贴到 dst 的 (x, y)，不用自己拼 `lv_area_t`。
+- `canvas_draw_rect(canvas, x, y, w, h[, radius[, color[, opa]]])`：内部走 `lv_canvas_init_layer`/`lv_canvas_finish_layer`，所以 Lua 侧不需要 `lv_layer_t`。
+- 更复杂的绘制（文字、图片、渐变）建议还是加 C 侧 helper，或者用 `canvas_get_image()` 把画布当图源。
 
 中文拼音输入（与聊天页同一套实现）：
 

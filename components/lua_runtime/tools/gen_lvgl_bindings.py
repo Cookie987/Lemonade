@@ -36,6 +36,27 @@ INT_TYPES = {
 OBJ_PTR_TYPES = {"lv_obj_t *", "const lv_obj_t *"}
 STRING_TYPES = {"char *", "const char *"}
 VOID_PTR_TYPES = {"void *", "const void *"}
+# 按值传递的颜色都是结构体（不是整数），要单独处理，否则会被 integer_like 当成整数
+# 生成 `(lv_color_t) luaL_checkinteger(...)` 这种编译不过的代码。
+COLOR_STRUCT_TYPES = {"lv_color_t", "lv_color16_t", "lv_color16a_t", "lv_color32_t"}
+
+# lv_color32_t 的双向转换，用到时才注入生成的头部
+COLOR32_HELPERS = [
+    "// lv_color32_t 是结构体，Lua 侧统一用 0xRRGGBBAA 整数传递",
+    "static lv_color32_t lvgl_color32_from_u32(uint32_t v) {",
+    "  lv_color32_t c;",
+    "  c.blue = (uint8_t) (v & 0xFF);",
+    "  c.green = (uint8_t) ((v >> 8) & 0xFF);",
+    "  c.red = (uint8_t) ((v >> 16) & 0xFF);",
+    "  c.alpha = (uint8_t) ((v >> 24) & 0xFF);",
+    "  return c;",
+    "}",
+    "static uint32_t lvgl_color32_to_u32(lv_color32_t c) {",
+    "  return ((uint32_t) c.alpha << 24) | ((uint32_t) c.red << 16)"
+    " | ((uint32_t) c.green << 8) | (uint32_t) c.blue;",
+    "}",
+    "",
+]
 
 MANUAL_BINDINGS = {
     "lv_label_set_text_fmt",
@@ -48,6 +69,11 @@ MANUAL_BINDINGS = {
     "lv_obj_set_style_size",
     "lv_timer_create",
     "lv_timer_del",
+    # 要传 C 函数指针，Lua 侧用 obj_add_event_cb + EVENT_DELETE 代替
+    "lv_obj_add_delete_cb",
+    "lv_obj_add_screen_create_event",
+    # char* 出参，本来也生成不了
+    "lv_obj_stringify_id",
 }
 
 
@@ -264,7 +290,7 @@ def integer_like(type_name: str) -> bool:
     t = type_name.replace("const ", "", 1).strip()
     if t in INT_TYPES:
         return True
-    if t.startswith("lv_") and t.endswith("_t") and t not in {"lv_color_t"}:
+    if t.startswith("lv_") and t.endswith("_t") and t not in COLOR_STRUCT_TYPES:
         return "*" not in t
     return False
 
@@ -288,7 +314,8 @@ def read_expr(type_name: str, arg_name: str, idx: int) -> list[str]:
         return [
             f"{t} {arg_name} = nullptr;",
             f"if (lua_isstring(L, {idx})) {{",
-            f"  {arg_name} = (const void *) lua_tostring(L, {idx});",
+            # 用参数自己的类型做转换：`void *` 参数拿到 `const void *` 在 C++ 里是非法的
+            f"  {arg_name} = ({t}) lua_tostring(L, {idx});",
             f"}} else if (lua_islightuserdata(L, {idx})) {{",
             f"  {arg_name} = lua_touserdata(L, {idx});",
             "}",
@@ -306,6 +333,10 @@ def read_expr(type_name: str, arg_name: str, idx: int) -> list[str]:
         return [f"{t} {arg_name} = ({t}) lua_toboolean(L, {idx});"]
     if base == "lv_color_t":
         return [f"{t} {arg_name} = lv_color_hex((uint32_t) luaL_checkinteger(L, {idx}));"]
+    if base == "lv_color32_t":
+        return [
+            f"{t} {arg_name} = lvgl_color32_from_u32((uint32_t) luaL_checkinteger(L, {idx}));"
+        ]
     if t.endswith(" *"):
         return [f"{t} {arg_name} = ({t}) lua_touserdata(L, {idx});"]
     if integer_like(t):
@@ -332,8 +363,13 @@ def write_ret(ret_type: str, c_name: str, call_args):
         lines.append("lua_pushboolean(L, res);")
         lines.append("return 1;")
     elif base == "lv_color_t":
+        # v9 起 lv_color_t 是 {blue, green, red} 结构体，没有 .full 成员
         lines.append(f"lv_color_t res = lvgl_call_ret([=]() -> lv_color_t {{ return {c_name}({args_joined}); }});")
-        lines.append("lua_pushinteger(L, res.full);")
+        lines.append("lua_pushinteger(L, (lua_Integer) lv_color_to_u32(res));")
+        lines.append("return 1;")
+    elif base == "lv_color32_t":
+        lines.append(f"lv_color32_t res = lvgl_call_ret([=]() -> lv_color32_t {{ return {c_name}({args_joined}); }});")
+        lines.append("lua_pushinteger(L, (lua_Integer) lvgl_color32_to_u32(res));")
         lines.append("return 1;")
     elif ret_type.endswith(" *"):
         lines.append(f"{ret_type} res = lvgl_call_ret([=]() -> {ret_type} {{ return {c_name}({args_joined}); }});")
@@ -405,13 +441,25 @@ def find_default_lvgl_root():
 
 
 def collect_headers(lvgl_root: Path):
+    """Collect every header that can declare a bound function.
+
+    LVGL 9.6 moved the public headers from ``src/`` to ``include/lvgl/`` and left
+    ``#warning`` shims behind in ``src/`` that only forward to ``lvgl.h``, so the
+    old ``src/**/*.h`` walk finds no declarations at all. Scan both layouts and
+    keep `src/` last so a real declaration there still wins when both exist.
+    """
     headers = [lvgl_root / "lvgl.h"]
-    headers.extend(
-        sorted(
-            header for header in (lvgl_root / "src").rglob("*.h")
-            if not any(part in HEADER_SKIP_PARTS for part in header.parts)
+    search_dirs = []
+    if (lvgl_root / "include").is_dir():
+        search_dirs.append(lvgl_root / "include")
+    search_dirs.append(lvgl_root / "src")
+    for search_dir in search_dirs:
+        headers.extend(
+            sorted(
+                header for header in search_dir.rglob("*.h")
+                if not any(part in HEADER_SKIP_PARTS for part in header.parts)
+            )
         )
-    )
     out = []
     aliases = {}
     for header in headers:
@@ -526,6 +574,10 @@ def main() -> int:
         for err in skipped:
             print(f"  - {err}", file=sys.stderr)
         return 1
+
+    # 只有用到 lv_color32_t 的绑定才注入这两个转换函数，避免无用代码和告警
+    if any("lvgl_color32_" in line for line in lines):
+        lines[4:4] = COLOR32_HELPERS
 
     lines.append("static void register_lvgl_gen(lua_State *L) {")
     for lua_name in bound:

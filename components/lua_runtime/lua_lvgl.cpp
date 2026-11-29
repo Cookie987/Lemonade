@@ -103,6 +103,8 @@ struct LuaLvglContext {
   std::unordered_map<lv_timer_t *, LuaTimerCb *> timers;
   std::unordered_set<LuaTimerCb *> retired_timers;
   std::unordered_map<lv_font_t *, LuaFontKind> fonts;
+  // lv.subject_int() 创建的 subject，脚本结束时统一删除
+  std::unordered_set<lv_subject_t *> subjects;
 };
 static void ensure_page_lock() {
   if (g_page_lock == nullptr) {
@@ -2014,6 +2016,151 @@ static int l_btnmatrix_get_map(lua_State *L) {
   return 1;
 }
 
+#if LV_USE_OBSERVER
+// Lua 侧的 subject：lv.subject_int(初值) 返回 lightuserdata，正好能直接当
+// lv_slider_bind_value / lv_spinbox_bind_value / lv_roller_bind_value 的
+// lv_subject_t* 参数（生成的绑定用 lua_touserdata 取指针）。生命周期挂在
+// LuaLvglContext 上，脚本结束时统一删除，顺带解绑挂在控件上的 observer。
+static lv_subject_t *check_subject(lua_State *L, int idx) {
+  if (!lua_islightuserdata(L, idx)) return nullptr;
+  auto *subject = static_cast<lv_subject_t *>(lua_touserdata(L, idx));
+  LuaLvglContext *ctx = get_lvgl_ctx(L);
+  if (subject == nullptr || ctx == nullptr || ctx->subjects.count(subject) == 0) return nullptr;
+  return subject;
+}
+
+static int l_subject_int(lua_State *L) {
+  LuaLvglContext *ctx = get_lvgl_ctx(L);
+  if (ctx == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  int32_t init = (int32_t) luaL_optinteger(L, 1, 0);
+  lv_subject_t *subject = lvgl_call_ret([=]() -> lv_subject_t * {
+    lv_subject_t *created = lv_subject_create(LV_SUBJECT_TYPE_INT);
+    if (created != nullptr) lv_subject_set_int(created, init);
+    return created;
+  });
+  if (subject == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  ctx->subjects.insert(subject);
+  lua_pushlightuserdata(L, subject);
+  return 1;
+}
+
+static int l_subject_set(lua_State *L) {
+  lv_subject_t *subject = check_subject(L, 1);
+  if (subject == nullptr) return 0;
+  int32_t value = (int32_t) luaL_checkinteger(L, 2);
+  lvgl_call_void([=]() { lv_subject_set_int(subject, value); });
+  return 0;
+}
+
+static int l_subject_get(lua_State *L) {
+  lv_subject_t *subject = check_subject(L, 1);
+  if (subject == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  int32_t value = lvgl_call_ret([=]() -> int32_t { return lv_subject_get_int(subject); });
+  lua_pushinteger(L, value);
+  return 1;
+}
+#endif  // LV_USE_OBSERVER
+
+#if LV_USE_CANVAS
+// 画布的缓冲由 C 侧申请、画布删除时释放，Lua 不用自己传指针。
+static void canvas_draw_buf_delete_cb(lv_event_t *event) {
+  auto *draw_buf = static_cast<lv_draw_buf_t *>(lv_event_get_user_data(event));
+  if (draw_buf != nullptr) lv_draw_buf_destroy(draw_buf);
+}
+
+// lv.canvas_create_mem(parent, w, h [, color_format]) -> canvas
+static int l_canvas_create_mem(lua_State *L) {
+  lv_obj_t *parent = check_obj(L, 1);
+  int32_t w = (int32_t) luaL_checkinteger(L, 2);
+  int32_t h = (int32_t) luaL_checkinteger(L, 3);
+  lv_color_format_t cf = LV_COLOR_FORMAT_RGB565;
+  if (!lua_isnoneornil(L, 4)) cf = (lv_color_format_t) luaL_checkinteger(L, 4);
+  if (w <= 0 || h <= 0) {
+    lua_pushnil(L);
+    return 1;
+  }
+  lv_obj_t *canvas = lvgl_call_ret([=]() -> lv_obj_t * {
+    lv_obj_t *obj = lv_canvas_create(parent);
+    if (obj == nullptr) return nullptr;
+    lv_draw_buf_t *draw_buf = lv_draw_buf_create((uint32_t) w, (uint32_t) h, cf, 0);
+    if (draw_buf == nullptr) {
+      lv_obj_del(obj);
+      return nullptr;
+    }
+    lv_canvas_set_draw_buf(obj, draw_buf);
+    lv_obj_add_event_cb(obj, canvas_draw_buf_delete_cb, LV_EVENT_DELETE, draw_buf);
+    return obj;
+  });
+  if (canvas == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  lua_pushlightuserdata(L, canvas);
+  return 1;
+}
+
+// lv.canvas_copy_from(dst, src, x, y)：把 src 画布整块贴到 dst 的 (x, y)
+static int l_canvas_copy_from(lua_State *L) {
+  lv_obj_t *dst = check_obj(L, 1);
+  lv_obj_t *src = check_obj(L, 2);
+  if (dst == nullptr || src == nullptr) return 0;
+  int32_t x = (int32_t) luaL_checkinteger(L, 3);
+  int32_t y = (int32_t) luaL_checkinteger(L, 4);
+  lvgl_call_void([=]() {
+    lv_draw_buf_t *src_buf = lv_canvas_get_draw_buf(src);
+    if (src_buf == nullptr) return;
+    lv_area_t area;
+    area.x1 = x;
+    area.y1 = y;
+    area.x2 = x + (int32_t) src_buf->header.w - 1;
+    area.y2 = y + (int32_t) src_buf->header.h - 1;
+    lv_canvas_copy_buf(dst, &area, src_buf, nullptr);
+  });
+  return 0;
+}
+
+// lv.canvas_draw_rect(canvas, x, y, w, h [, radius [, color [, opa]]])：
+// 用 LVGL 绘制管线在画布上画一个矩形，内部完成 init_layer/finish_layer。
+static int l_canvas_draw_rect(lua_State *L) {
+  lv_obj_t *canvas = check_obj(L, 1);
+  if (canvas == nullptr) return 0;
+  int32_t x = (int32_t) luaL_checkinteger(L, 2);
+  int32_t y = (int32_t) luaL_checkinteger(L, 3);
+  int32_t w = (int32_t) luaL_checkinteger(L, 4);
+  int32_t h = (int32_t) luaL_checkinteger(L, 5);
+  int32_t radius = (int32_t) luaL_optinteger(L, 6, 0);
+  uint32_t color = (uint32_t) luaL_optinteger(L, 7, 0xFFFFFF);
+  lv_opa_t opa = (lv_opa_t) luaL_optinteger(L, 8, LV_OPA_COVER);
+  if (w <= 0 || h <= 0) return 0;
+  lvgl_call_void([=]() {
+    lv_layer_t layer;
+    lv_canvas_init_layer(canvas, &layer);
+    lv_draw_rect_dsc_t dsc;
+    lv_draw_rect_dsc_init(&dsc);
+    dsc.bg_color = lv_color_hex(color);
+    dsc.bg_opa = opa;
+    dsc.radius = radius;
+    lv_area_t area;
+    area.x1 = x;
+    area.y1 = y;
+    area.x2 = x + w - 1;
+    area.y2 = y + h - 1;
+    lv_draw_rect(&layer, &dsc, &area);
+    lv_canvas_finish_layer(canvas, &layer);
+  });
+  return 0;
+}
+#endif  // LV_USE_CANVAS
+
 static void set_int_field(lua_State *L, const char *name, int value) {
   lua_pushinteger(L, value);
   lua_setfield(L, -2, name);
@@ -2095,6 +2242,22 @@ void register_lvgl_api(lua_State *L, const std::string &script_path) {
   lua_setfield(L, -2, "btnmatrix_get_btn_text");
   lua_pushcfunction(L, l_btnmatrix_get_map);
   lua_setfield(L, -2, "btnmatrix_get_map");
+#if LV_USE_OBSERVER
+  lua_pushcfunction(L, l_subject_int);
+  lua_setfield(L, -2, "subject_int");
+  lua_pushcfunction(L, l_subject_set);
+  lua_setfield(L, -2, "subject_set");
+  lua_pushcfunction(L, l_subject_get);
+  lua_setfield(L, -2, "subject_get");
+#endif
+#if LV_USE_CANVAS
+  lua_pushcfunction(L, l_canvas_create_mem);
+  lua_setfield(L, -2, "canvas_create_mem");
+  lua_pushcfunction(L, l_canvas_copy_from);
+  lua_setfield(L, -2, "canvas_copy_from");
+  lua_pushcfunction(L, l_canvas_draw_rect);
+  lua_setfield(L, -2, "canvas_draw_rect");
+#endif
   // align constants
   set_int_field(L, "ALIGN_CENTER", LV_ALIGN_CENTER);
   set_int_field(L, "ALIGN_TOP_LEFT", LV_ALIGN_TOP_LEFT);
@@ -2326,6 +2489,13 @@ void cleanup_lvgl_api(lua_State *L) {
     });
   }
   ctx->fonts.clear();
+#if LV_USE_OBSERVER
+  // 先删 subject，它会把挂在控件上的 observer 一起摘掉
+  for (lv_subject_t *subject : ctx->subjects) {
+    lvgl_call_void([subject]() { lv_subject_delete(subject); });
+  }
+  ctx->subjects.clear();
+#endif
   if (ctx->queue) {
     vQueueDelete(ctx->queue);
     ctx->queue = nullptr;
