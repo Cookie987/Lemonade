@@ -112,7 +112,7 @@ lvgl:
         - lambda: id(unread_messages_amount_private) = 0;
         - lambda: id(unread_messages_amount_private_favorite) = 0;
         - lambda: id(unread_messages_amount_public) = 0;
-        - lambda: lv_obj_add_flag(id(message_unread_messages_amount_indicator), LV_OBJ_FLAG_HIDDEN);
+        - lambda: lv_obj_set_hidden(id(message_unread_messages_amount_indicator), true);
         - lambda: |
             bool chat_open = !lv_obj_has_flag(id(obj_message_private_container), LV_OBJ_FLAG_HIDDEN);
             if (chat_open) {
@@ -693,7 +693,7 @@ lvgl:
                                     (name == "cookie987" && id(uid) == "srr321" || name == "srr321" && id(uid) == "cookie987")) {
                                   lv_label_set_text(msgbox_text, (std::string("不要删掉我 QAQ\n") + std::string("确定删除 ") + name + " 吗？").c_str());
                                 }
-                                lv_obj_clear_flag(msgbox_delete_contact_outer, LV_OBJ_FLAG_HIDDEN);
+                                lv_obj_set_hidden(msgbox_delete_contact_outer, false);
                                 lv_obj_move_foreground(msgbox_delete_contact_outer);
                             - lvgl.widget.hide: obj_contact_action_overlay
                     - button:
@@ -838,7 +838,7 @@ script:
           lv_anim_del(fri_list, nullptr);
 
           // 2. 确保对象可见
-          lv_obj_clear_flag(kb, LV_OBJ_FLAG_HIDDEN);
+          lv_obj_set_hidden(kb, false);
           // ensure keyboard is above overlays
           lv_obj_move_foreground(kb);
 
@@ -856,10 +856,10 @@ script:
           // 直接调整消息列表和输入框，避免布局动画把滚动位置冲回顶部
           lv_obj_set_y(pub_input, -105);
           lv_obj_set_height(pub_list, 50);
-          lv_obj_add_flag(pub_bg, LV_OBJ_FLAG_HIDDEN);
+          lv_obj_set_hidden(pub_bg, true);
           lv_obj_set_y(fri_input, -105);
           lv_obj_set_height(fri_list, 83);
-          lv_obj_add_flag(fri_bg, LV_OBJ_FLAG_HIDDEN);
+          lv_obj_set_hidden(fri_bg, true);
           lv_obj_update_layout(pub_list);
           lv_obj_update_layout(fri_list);
           id(keyboard_showing) = true;
@@ -893,7 +893,7 @@ script:
           lv_anim_set_values(&a, lv_obj_get_y(kb), 100); // 滑向隐藏位
           lv_anim_set_exec_cb(&a, (lv_anim_exec_xcb_t)lv_obj_set_y);
           lv_anim_set_ready_cb(&a, [](lv_anim_t * anim) {
-              lv_obj_add_flag((lv_obj_t *)anim->var, LV_OBJ_FLAG_HIDDEN);
+              lv_obj_set_hidden((lv_obj_t *)anim->var, true);
           });
           lv_anim_start(&a);
 
@@ -902,12 +902,12 @@ script:
           lv_obj_set_y(pub_input, -5);
           lv_obj_set_size(pub_input, 304, 30);
           lv_obj_set_height(pub_list, 145);
-          lv_obj_clear_flag(pub_bg, LV_OBJ_FLAG_HIDDEN);
+          lv_obj_set_hidden(pub_bg, false);
 
           lv_obj_set_y(fri_input, -5);
           lv_obj_set_size(fri_input, 304, 30);
           lv_obj_set_height(fri_list, 178);
-          lv_obj_clear_flag(fri_bg, LV_OBJ_FLAG_HIDDEN);
+          lv_obj_set_hidden(fri_bg, false);
 
           // 4. 重置其他属性
           lv_keyboard_reset_ime(kb);

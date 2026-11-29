@@ -52,7 +52,7 @@ script:
           id(back_gesture_last_y) = y;
           lv_obj_t *arrow = id(obj_back_gesture_arrow);
           if (arrow != nullptr) {
-            lv_obj_add_flag(arrow, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_hidden(arrow, true);
           }
 
   # ── 检测管线：由 hardware.yaml 的 touchscreen 触发器驱动 ──
@@ -83,7 +83,7 @@ script:
             id(back_gesture_start_y) = y;
             id(back_gesture_last_x) = x;
             id(back_gesture_last_y) = y;
-            lv_obj_add_flag(arrow, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_hidden(arrow, true);
             return;
           }
 
@@ -91,7 +91,7 @@ script:
           id(back_gesture_last_y) = y;
 
           if (!can_back) {
-            lv_obj_add_flag(arrow, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_hidden(arrow, true);
             return;
           }
 
@@ -100,13 +100,13 @@ script:
           bool from_left = id(back_gesture_start_x) <= ${back_gesture_edge_margin};
           bool from_right = id(back_gesture_start_x) >= ${back_gesture_screen_width} - ${back_gesture_edge_margin};
           if (!from_left && !from_right) {
-            lv_obj_add_flag(arrow, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_hidden(arrow, true);
             return;
           }
 
           int inward_dx = from_left ? dx : -dx;
           if (inward_dx < ${back_gesture_show_dx} || std::abs(dy) > ${back_gesture_max_dy}) {
-            lv_obj_add_flag(arrow, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_hidden(arrow, true);
             return;
           }
 
@@ -137,7 +137,7 @@ script:
           if (ay < 0) ay = 0;
           if (ay > ${back_gesture_screen_height} - 24) ay = ${back_gesture_screen_height} - 24;
           lv_obj_set_pos(arrow, ax, ay);
-          lv_obj_clear_flag(arrow, LV_OBJ_FLAG_HIDDEN);
+          lv_obj_set_hidden(arrow, false);
 
   - id: back_gesture_release
     mode: restart
@@ -145,7 +145,7 @@ script:
       - lambda: |
           lv_obj_t *arrow = id(obj_back_gesture_arrow);
           if (arrow != nullptr) {
-            lv_obj_add_flag(arrow, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_hidden(arrow, true);
           }
 
           const bool triggered = id(back_gesture_reached);

@@ -46,10 +46,10 @@ script:
                                  lv_obj_t *icon, lv_obj_t *tile) {
             size_t index = static_cast<size_t>(id(app_store_list_offset) + static_cast<int>(slot));
             if (!id(app_store_component).has_entry(index)) {
-              lv_obj_add_flag(btn, LV_OBJ_FLAG_HIDDEN);
+              lv_obj_set_hidden(btn, true);
               return;
             }
-            lv_obj_clear_flag(btn, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_hidden(btn, false);
             std::string name = id(app_store_component).get_entry_name(index);
             lv_label_set_text(title, name.c_str());
             lv_label_set_text(meta, id(app_store_component).get_entry_meta(index).c_str());
@@ -73,15 +73,15 @@ script:
                       id(obj_app_store_item_2_icon));
 
           if (id(app_store_list_offset) <= 0) {
-            lv_obj_add_flag(id(btn_app_store_prev), LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_hidden(id(btn_app_store_prev), true);
           } else {
-            lv_obj_clear_flag(id(btn_app_store_prev), LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_hidden(id(btn_app_store_prev), false);
           }
 
           if (id(app_store_component).has_more_entries(static_cast<size_t>(id(app_store_list_offset)), 3)) {
-            lv_obj_clear_flag(id(btn_app_store_next), LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_hidden(id(btn_app_store_next), false);
           } else {
-            lv_obj_add_flag(id(btn_app_store_next), LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_hidden(id(btn_app_store_next), true);
           }
 
           lv_label_set_text(id(lbl_app_store_status), id(app_store_component).get_status_message().c_str());
@@ -97,9 +97,9 @@ script:
           }
 
           if (id(app_store_component).selected_can_uninstall()) {
-            lv_obj_clear_flag(id(btn_app_store_action_uninstall), LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_hidden(id(btn_app_store_action_uninstall), false);
           } else {
-            lv_obj_add_flag(id(btn_app_store_action_uninstall), LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_hidden(id(btn_app_store_action_uninstall), true);
           }
 
 interval:

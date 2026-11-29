@@ -202,7 +202,7 @@ script:
           lv_anim_del(fri_list, nullptr);
 
           // 2. 确保对象可见
-          lv_obj_clear_flag(kb, LV_OBJ_FLAG_HIDDEN);
+          lv_obj_set_hidden(kb, false);
           
           // 高度动画回调
           auto anim_height_cb = [](void * var, int32_t v) { lv_obj_set_height((lv_obj_t *)var, v); };
@@ -267,7 +267,7 @@ script:
           lv_anim_set_values(&a, lv_obj_get_y(kb), 100); // 滑向隐藏位
           lv_anim_set_exec_cb(&a, (lv_anim_exec_xcb_t)lv_obj_set_y);
           lv_anim_set_ready_cb(&a, [](lv_anim_t * anim) {
-              lv_obj_add_flag((lv_obj_t *)anim->var, LV_OBJ_FLAG_HIDDEN);
+              lv_obj_set_hidden((lv_obj_t *)anim->var, true);
           });
           lv_anim_start(&a);
 

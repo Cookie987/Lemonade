@@ -52,7 +52,7 @@ lvgl:
               lv_coord_t tw = lv_obj_get_width(btns) / 3;
               uint16_t act = lv_tabview_get_tab_act(tabview_weather);
               lv_obj_align(id(obj_weather_tab_indicator), LV_ALIGN_TOP_LEFT, tw * act + tw / 2 - 16, 30);
-              lv_obj_clear_flag(id(obj_weather_tab_indicator), LV_OBJ_FLAG_HIDDEN);
+              lv_obj_set_hidden(id(obj_weather_tab_indicator), false);
               lv_obj_move_foreground(id(obj_weather_tab_indicator));
             }
       widgets:

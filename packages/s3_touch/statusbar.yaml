@@ -196,7 +196,7 @@ lvgl:
                   then:
                     - lambda: |
                         lv_textarea_set_text(id(textarea_contact_add_input), "");
-                        lv_obj_clear_flag(id(obj_contact_add_overlay), LV_OBJ_FLAG_HIDDEN);
+                        lv_obj_set_hidden(id(obj_contact_add_overlay), false);
                         lv_obj_move_foreground(id(obj_contact_add_overlay));
 
             - button:
@@ -256,11 +256,11 @@ script:
       action: int
     then:
       - lambda: |
-          lv_obj_clear_flag(id(statusbar_root), LV_OBJ_FLAG_HIDDEN);
-          lv_obj_clear_flag(id(statusbar_bg), LV_OBJ_FLAG_HIDDEN);
-          lv_obj_clear_flag(id(lbl_bar_time), LV_OBJ_FLAG_HIDDEN);
-          lv_obj_clear_flag(id(lbl_bar_battery), LV_OBJ_FLAG_HIDDEN);
-          lv_obj_clear_flag(id(lbl_topbar_title), LV_OBJ_FLAG_HIDDEN);
+          lv_obj_set_hidden(id(statusbar_root), false);
+          lv_obj_set_hidden(id(statusbar_bg), false);
+          lv_obj_set_hidden(id(lbl_bar_time), false);
+          lv_obj_set_hidden(id(lbl_bar_battery), false);
+          lv_obj_set_hidden(id(lbl_topbar_title), false);
           lv_label_set_text(id(lbl_topbar_title), title.c_str());
           id(bar_saved_mode) = 0;
           id(bar_saved_title) = title;
@@ -268,33 +268,33 @@ script:
           id(bar_saved_action) = action;
           lv_obj_set_x(id(lbl_bar_time), back ? 36 : 12);
           lv_obj_set_x(id(lbl_bar_wifi), back ? 76 : 52);
-          lv_obj_clear_flag(id(lbl_bar_wifi), LV_OBJ_FLAG_HIDDEN);
+          lv_obj_set_hidden(id(lbl_bar_wifi), false);
           if (back) {
-            lv_obj_clear_flag(id(btn_topbar_back), LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_hidden(id(btn_topbar_back), false);
           } else {
-            lv_obj_add_flag(id(btn_topbar_back), LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_hidden(id(btn_topbar_back), true);
           }
           id(bar_back_available) = back;
           id(bar_gesture_home) = !back;
           if (action == 1) {
-            lv_obj_clear_flag(id(btn_app_store_refresh), LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_hidden(id(btn_app_store_refresh), false);
           } else {
-            lv_obj_add_flag(id(btn_app_store_refresh), LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_hidden(id(btn_app_store_refresh), true);
           }
           if (action == 2) {
-            lv_obj_clear_flag(id(btn_message_add), LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_hidden(id(btn_message_add), false);
           } else {
-            lv_obj_add_flag(id(btn_message_add), LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_hidden(id(btn_message_add), true);
           }
           if (action == 3) {
-            lv_obj_clear_flag(id(btn_weather_refresh), LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_hidden(id(btn_weather_refresh), false);
           } else {
-            lv_obj_add_flag(id(btn_weather_refresh), LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_hidden(id(btn_weather_refresh), true);
           }
           if (action == 4) {
-            lv_obj_clear_flag(id(btn_lua_apps_refresh), LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_hidden(id(btn_lua_apps_refresh), false);
           } else {
-            lv_obj_add_flag(id(btn_lua_apps_refresh), LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_hidden(id(btn_lua_apps_refresh), true);
           }
           if (action == 1 || action == 2 || action == 3 || action == 4) {
             lv_obj_set_x(id(lbl_bar_battery), -44);
@@ -311,21 +311,21 @@ script:
       title: string
     then:
       - lambda: |
-          lv_obj_clear_flag(id(statusbar_root), LV_OBJ_FLAG_HIDDEN);
-          lv_obj_add_flag(id(statusbar_bg), LV_OBJ_FLAG_HIDDEN);
-          lv_obj_clear_flag(id(lbl_bar_time), LV_OBJ_FLAG_HIDDEN);
-          lv_obj_clear_flag(id(lbl_bar_battery), LV_OBJ_FLAG_HIDDEN);
-          lv_obj_add_flag(id(btn_app_store_refresh), LV_OBJ_FLAG_HIDDEN);
-          lv_obj_add_flag(id(btn_message_add), LV_OBJ_FLAG_HIDDEN);
-          lv_obj_add_flag(id(btn_weather_refresh), LV_OBJ_FLAG_HIDDEN);
-          lv_obj_add_flag(id(btn_lua_apps_refresh), LV_OBJ_FLAG_HIDDEN);
-          lv_obj_add_flag(id(btn_topbar_back), LV_OBJ_FLAG_HIDDEN);
-          lv_obj_clear_flag(id(lbl_topbar_title), LV_OBJ_FLAG_HIDDEN);
+          lv_obj_set_hidden(id(statusbar_root), false);
+          lv_obj_set_hidden(id(statusbar_bg), true);
+          lv_obj_set_hidden(id(lbl_bar_time), false);
+          lv_obj_set_hidden(id(lbl_bar_battery), false);
+          lv_obj_set_hidden(id(btn_app_store_refresh), true);
+          lv_obj_set_hidden(id(btn_message_add), true);
+          lv_obj_set_hidden(id(btn_weather_refresh), true);
+          lv_obj_set_hidden(id(btn_lua_apps_refresh), true);
+          lv_obj_set_hidden(id(btn_topbar_back), true);
+          lv_obj_set_hidden(id(lbl_topbar_title), false);
           lv_obj_set_x(id(lbl_bar_time), 12);
           lv_obj_set_x(id(lbl_bar_battery), -4);
           lv_obj_set_x(id(lbl_bar_wifi), 52);
-          lv_obj_clear_flag(id(lbl_bar_wifi), LV_OBJ_FLAG_HIDDEN);
-          lv_obj_add_flag(id(btn_message_add), LV_OBJ_FLAG_HIDDEN);
+          lv_obj_set_hidden(id(lbl_bar_wifi), false);
+          lv_obj_set_hidden(id(btn_message_add), true);
           lv_obj_set_width(id(lbl_topbar_title), 150);
           lv_label_set_text(id(lbl_topbar_title), title.c_str());
           id(bar_saved_mode) = 1;
@@ -368,7 +368,7 @@ script:
     then:
       - lambda: |
           if (id(bar_saved_mode) == 2) {
-            lv_obj_add_flag(id(statusbar_root), LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_hidden(id(statusbar_root), true);
             id(bar_back_available) = false;
           } else if (id(bar_saved_mode) == 1) {
             id(statusbar_compat)->execute(id(bar_saved_title));
@@ -406,7 +406,7 @@ script:
           };
           for (lv_obj_t *obj : hide_me) {
             if (obj != nullptr && !lv_obj_has_flag(obj, LV_OBJ_FLAG_HIDDEN)) {
-              lv_obj_add_flag(obj, LV_OBJ_FLAG_HIDDEN);
+              lv_obj_set_hidden(obj, true);
             }
           }
           // 保存的应用状态跟着修回来，避免解锁恢复（statusbar_restore）用错标题。

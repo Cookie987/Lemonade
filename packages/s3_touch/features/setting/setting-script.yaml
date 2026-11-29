@@ -856,11 +856,11 @@ script:
                           const bool is_current = selected_text.find("(已连接)") != std::string::npos;
                           // 当前网络只给「断开」，其它网络只给「连接」
                           if (is_current) {
-                            lv_obj_add_flag(btn_wifi_msgbox_connect, LV_OBJ_FLAG_HIDDEN);
-                            lv_obj_clear_flag(btn_wifi_msgbox_disconnect, LV_OBJ_FLAG_HIDDEN);
+                            lv_obj_set_hidden(btn_wifi_msgbox_connect, true);
+                            lv_obj_set_hidden(btn_wifi_msgbox_disconnect, false);
                           } else {
-                            lv_obj_clear_flag(btn_wifi_msgbox_connect, LV_OBJ_FLAG_HIDDEN);
-                            lv_obj_add_flag(btn_wifi_msgbox_disconnect, LV_OBJ_FLAG_HIDDEN);
+                            lv_obj_set_hidden(btn_wifi_msgbox_connect, false);
+                            lv_obj_set_hidden(btn_wifi_msgbox_disconnect, true);
                           }
                           lv_obj_t *msgbox_content = lv_msgbox_get_content(msgbox_delete_wifi_message);
                           lv_obj_t *msgbox_text =
@@ -870,7 +870,7 @@ script:
                           if (msgbox_text != nullptr) {
                             lv_label_set_text(msgbox_text, (std::string("已保存的网络：") + selected_ssid).c_str());
                           }
-                          lv_obj_clear_flag(msgbox_delete_wifi_message_outer, LV_OBJ_FLAG_HIDDEN);
+                          lv_obj_set_hidden(msgbox_delete_wifi_message_outer, false);
                           lv_obj_move_foreground(msgbox_delete_wifi_message_outer);
                           return;
                         }
@@ -1195,9 +1195,9 @@ script:
                     // HIDDEN。lvgl.widget.show 操作的是 outer 并 move_to_foreground；
                     // C API 侧必须做同样的事，只 clear 本体的话 outer 仍隐藏，
                     // 事件不会分发到 msgbox，表现为「点不动」。
-                    lv_obj_clear_flag(id(msgbox_lua_app_confirm), LV_OBJ_FLAG_HIDDEN);
+                    lv_obj_set_hidden(id(msgbox_lua_app_confirm), false);
                     lv_obj_t *outer = lv_obj_get_parent(id(msgbox_lua_app_confirm));
-                    lv_obj_clear_flag(outer, LV_OBJ_FLAG_HIDDEN);
+                    lv_obj_set_hidden(outer, false);
                     lv_obj_move_foreground(outer);
                   },
                   LV_EVENT_CLICKED, holder);

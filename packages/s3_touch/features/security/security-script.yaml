@@ -467,9 +467,9 @@ script:
           lv_label_set_text(id(lbl_security_pin_prompt), prompt.c_str());
           lv_label_set_text(id(lbl_security_pin_value), masked.c_str());
           if (id(security_flow_mode) == 3) {
-            lv_obj_add_flag(id(btn_security_pin_submit), LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_hidden(id(btn_security_pin_submit), true);
           } else {
-            lv_obj_clear_flag(id(btn_security_pin_submit), LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_hidden(id(btn_security_pin_submit), false);
           }
 
   - id: security_pin_append_digit

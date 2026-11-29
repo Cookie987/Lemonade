@@ -218,8 +218,8 @@ script:
                   lv_label_set_text(id(lbl_weather_feels), "体感 N/A");
                   lv_label_set_text(id(lbl_current_weather_text_main), "N/A");
                   lv_label_set_text(id(lbl_lock_weather), "N/A");
-                  lv_obj_add_flag(id(obj_weather_alert), LV_OBJ_FLAG_HIDDEN);
-                  lv_obj_add_flag(id(obj_weather_alert_detail), LV_OBJ_FLAG_HIDDEN);
+                  lv_obj_set_hidden(id(obj_weather_alert), true);
+                  lv_obj_set_hidden(id(obj_weather_alert_detail), true);
                   return;
                 }
 
@@ -289,13 +289,13 @@ script:
                 std::string headline = alert.isNull() ? "" : (alert["headline"] | "");
                 bool has_alert = !alert.isNull() && !(alert["zeroResult"] | false) && !headline.empty();
                 if (has_alert) {
-                  lv_obj_clear_flag(id(obj_weather_alert), LV_OBJ_FLAG_HIDDEN);
-                  lv_obj_clear_flag(id(obj_weather_alert_detail), LV_OBJ_FLAG_HIDDEN);
+                  lv_obj_set_hidden(id(obj_weather_alert), false);
+                  lv_obj_set_hidden(id(obj_weather_alert_detail), false);
                   lv_label_set_text(id(lbl_weather_alert), headline.c_str());
                   lv_label_set_text(id(lbl_weather_alert_detail), headline.c_str());
                 } else {
-                  lv_obj_add_flag(id(obj_weather_alert), LV_OBJ_FLAG_HIDDEN);
-                  lv_obj_add_flag(id(obj_weather_alert_detail), LV_OBJ_FLAG_HIDDEN);
+                  lv_obj_set_hidden(id(obj_weather_alert), true);
+                  lv_obj_set_hidden(id(obj_weather_alert_detail), true);
                 }
                 lv_obj_set_y(id(obj_weather_minutely), has_alert ? 124 : 90);
                 lv_obj_set_y(id(obj_weather_today), has_alert ? 226 : 192);
@@ -308,7 +308,7 @@ script:
                 if (has_minutely) {
                   std::string summary = minutely["summary"] | "";
                   lv_label_set_text(id(lbl_weather_minutely_summary), summary.c_str());
-                  lv_obj_clear_flag(id(obj_weather_minutely_bars), LV_OBJ_FLAG_HIDDEN);
+                  lv_obj_set_hidden(id(obj_weather_minutely_bars), false);
                   static lv_obj_t *bars[24] = {nullptr};
                   if (bars[0] == nullptr) {
                     for (int i = 0; i < 24; i++) {
@@ -339,7 +339,7 @@ script:
                   }
                 } else {
                   lv_label_set_text(id(lbl_weather_minutely_summary), "暂无分钟级降水");
-                  lv_obj_add_flag(id(obj_weather_minutely_bars), LV_OBJ_FLAG_HIDDEN);
+                  lv_obj_set_hidden(id(obj_weather_minutely_bars), true);
                 }
 
                 // ── 7 日 ──────────────────────────────────────────
@@ -361,10 +361,10 @@ script:
                                           id(lbl_weather_day_temp_6)};
                 for (int i = 0; i < 7; i++) {
                   if (i < day_count) {
-                    lv_obj_clear_flag(day_dates[i], LV_OBJ_FLAG_HIDDEN);
-                    lv_obj_clear_flag(day_icons[i], LV_OBJ_FLAG_HIDDEN);
-                    lv_obj_clear_flag(day_texts[i], LV_OBJ_FLAG_HIDDEN);
-                    lv_obj_clear_flag(day_temps[i], LV_OBJ_FLAG_HIDDEN);
+                    lv_obj_set_hidden(day_dates[i], false);
+                    lv_obj_set_hidden(day_icons[i], false);
+                    lv_obj_set_hidden(day_texts[i], false);
+                    lv_obj_set_hidden(day_temps[i], false);
                     std::string fxDate = daily[i]["fxDate"] | "";
                     std::string date_text = i == 0 ? "今天" : (i == 1 ? "明天" : (fxDate.size() >= 10 ? fxDate.substr(5, 5) : fxDate));
                     lv_label_set_text(day_dates[i], date_text.c_str());
@@ -381,10 +381,10 @@ script:
                     std::string tmin = daily[i]["tempMin"] | "--";
                     lv_label_set_text(day_temps[i], (tmax + "℃ / " + tmin + "℃").c_str());
                   } else {
-                    lv_obj_add_flag(day_dates[i], LV_OBJ_FLAG_HIDDEN);
-                    lv_obj_add_flag(day_icons[i], LV_OBJ_FLAG_HIDDEN);
-                    lv_obj_add_flag(day_texts[i], LV_OBJ_FLAG_HIDDEN);
-                    lv_obj_add_flag(day_temps[i], LV_OBJ_FLAG_HIDDEN);
+                    lv_obj_set_hidden(day_dates[i], true);
+                    lv_obj_set_hidden(day_icons[i], true);
+                    lv_obj_set_hidden(day_texts[i], true);
+                    lv_obj_set_hidden(day_temps[i], true);
                   }
                 }
               });

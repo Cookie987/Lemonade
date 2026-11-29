@@ -248,9 +248,9 @@ script:
           }
 
           if (show_private || show_public) {
-            lv_obj_clear_flag(id(message_unread_messages_amount_indicator), LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_hidden(id(message_unread_messages_amount_indicator), false);
           } else {
-            lv_obj_add_flag(id(message_unread_messages_amount_indicator), LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_hidden(id(message_unread_messages_amount_indicator), true);
           }
 
   - id: contacts_init_file
@@ -413,7 +413,7 @@ script:
               lv_obj_set_style_text_font(star, chinese_font14, 0);
               lv_obj_set_style_text_color(star, lv_color_hex(0xE8B23D), 0);
               lv_obj_set_pos(star, 54 + name_size.x + 4, 8);
-              if (!favorite) lv_obj_add_flag(star, LV_OBJ_FLAG_HIDDEN);
+              if (!favorite) lv_obj_set_hidden(star, true);
 
               lv_obj_t *preview_label = lv_label_create(row);
               lv_obj_set_pos(preview_label, 54, 27);
@@ -477,7 +477,7 @@ script:
                 lv_obj_set_style_bg_color(id(btn_contact_action_favorite),
                                           favorite ? lv_color_hex(0x1f95f6) : lv_color_hex(0xFFCA26),
                                           0);
-                lv_obj_clear_flag(id(obj_contact_action_overlay), LV_OBJ_FLAG_HIDDEN);
+                lv_obj_set_hidden(id(obj_contact_action_overlay), false);
                 lv_obj_move_foreground(id(obj_contact_action_overlay));
               }, LV_EVENT_LONG_PRESSED, nullptr);
             }
@@ -674,8 +674,8 @@ script:
           id(contacts_clear_unread)->execute(name);
           id(contacts_refresh_later)->execute();
 
-          lv_obj_add_flag(id(tabview_message), LV_OBJ_FLAG_HIDDEN);
-          lv_obj_clear_flag(id(obj_message_private_container), LV_OBJ_FLAG_HIDDEN);
+          lv_obj_set_hidden(id(tabview_message), true);
+          lv_obj_set_hidden(id(obj_message_private_container), false);
           lv_obj_move_foreground(id(obj_message_private_container));
 
           id(chat_private_render_limit) = 25;
@@ -711,8 +711,8 @@ script:
     then:
       - lambda: |
           id(statusbar_enter)->execute(std::string("消息"), false, 2);
-          lv_obj_add_flag(id(obj_message_private_container), LV_OBJ_FLAG_HIDDEN);
-          lv_obj_clear_flag(id(tabview_message), LV_OBJ_FLAG_HIDDEN);
+          lv_obj_set_hidden(id(obj_message_private_container), true);
+          lv_obj_set_hidden(id(tabview_message), false);
           lv_obj_move_foreground(id(tabview_message));
           lv_tabview_set_act(tabview_message, 0, LV_ANIM_OFF);
           id(current_contact_uid).clear();
@@ -730,7 +730,7 @@ script:
           id(pending_message_content) = content;
           std::string sender_label = sender.empty() ? "发送人：未识别" : (std::string("发送人：") + sender);
           lv_label_set_text(id(lbl_message_action_sender), sender_label.c_str());
-          lv_obj_clear_flag(id(obj_message_action_overlay), LV_OBJ_FLAG_HIDDEN);
+          lv_obj_set_hidden(id(obj_message_action_overlay), false);
           lv_obj_move_foreground(id(obj_message_action_overlay));
 
   - id: message_action_quote
@@ -945,7 +945,7 @@ script:
             uint16_t act = lv_tabview_get_tab_act(tabview_message);
             lv_obj_align(id(obj_message_tab_indicator), LV_ALIGN_TOP_LEFT,
                          tab_w * act + tab_w / 2 - 16, 30);
-            lv_obj_clear_flag(id(obj_message_tab_indicator), LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_hidden(id(obj_message_tab_indicator), false);
             lv_obj_move_foreground(id(obj_message_tab_indicator));
           }
 
@@ -1178,7 +1178,7 @@ script:
 
           lv_obj_t * meta_label = lv_label_create(bubble);
           lv_label_set_text(meta_label, meta.c_str());
-          lv_obj_add_flag(meta_label, LV_OBJ_FLAG_HIDDEN);
+          lv_obj_set_hidden(meta_label, true);
 
           lv_obj_t * content_label = lv_label_create(bubble);
           lv_obj_set_width(content_label, bubble_width - pad_h * 2);
@@ -1193,7 +1193,7 @@ script:
 
           lv_obj_t * raw_label = lv_label_create(bubble);
           lv_label_set_text(raw_label, content.c_str());
-          lv_obj_add_flag(raw_label, LV_OBJ_FLAG_HIDDEN);
+          lv_obj_set_hidden(raw_label, true);
 
           lv_obj_add_event_cb(bubble, [](lv_event_t * e) {
             lv_obj_t * target = static_cast<lv_obj_t *>(lv_event_get_target(e));
@@ -1373,7 +1373,7 @@ script:
 
           lv_obj_t * meta_label = lv_label_create(bubble);
           lv_label_set_text(meta_label, meta.c_str());
-          lv_obj_add_flag(meta_label, LV_OBJ_FLAG_HIDDEN);
+          lv_obj_set_hidden(meta_label, true);
 
           lv_obj_t * content_label = lv_label_create(bubble);
           lv_obj_set_width(content_label, bubble_width - pad_h * 2);
@@ -1388,7 +1388,7 @@ script:
 
           lv_obj_t * raw_label = lv_label_create(bubble);
           lv_label_set_text(raw_label, content.c_str());
-          lv_obj_add_flag(raw_label, LV_OBJ_FLAG_HIDDEN);
+          lv_obj_set_hidden(raw_label, true);
 
           lv_obj_add_event_cb(bubble, [](lv_event_t * e) {
             lv_obj_t * target = static_cast<lv_obj_t *>(lv_event_get_target(e));
@@ -1461,16 +1461,16 @@ script:
           }
 
           if (any_private) {
-            lv_obj_clear_flag(id(dot_tab_contacts), LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_hidden(id(dot_tab_contacts), false);
           } else {
-            lv_obj_add_flag(id(dot_tab_contacts), LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_hidden(id(dot_tab_contacts), true);
           }
 
           bool show_public = !global_dnd && !channel_dnd && !only_favorite && (id(unread_messages_public_badge) > 0);
           if (show_public) {
-            lv_obj_clear_flag(id(dot_tab_public), LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_hidden(id(dot_tab_public), false);
           } else {
-            lv_obj_add_flag(id(dot_tab_public), LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_hidden(id(dot_tab_public), true);
           }
 
   - id: chat_storage_init
@@ -1902,7 +1902,7 @@ script:
 
             lv_obj_t * meta_label = lv_label_create(bubble);
             lv_label_set_text(meta_label, meta.c_str());
-            lv_obj_add_flag(meta_label, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_hidden(meta_label, true);
 
             lv_obj_t * content_label = lv_label_create(bubble);
             lv_obj_set_width(content_label, bubble_width - pad_h * 2);
@@ -1917,7 +1917,7 @@ script:
 
             lv_obj_t * raw_label = lv_label_create(bubble);
             lv_label_set_text(raw_label, content_s.c_str());
-            lv_obj_add_flag(raw_label, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_hidden(raw_label, true);
 
             lv_obj_add_event_cb(bubble, [](lv_event_t * e) {
               lv_obj_t * target = static_cast<lv_obj_t *>(lv_event_get_target(e));
@@ -2187,7 +2187,7 @@ script:
 
             lv_obj_t * meta_label = lv_label_create(bubble);
             lv_label_set_text(meta_label, meta.c_str());
-            lv_obj_add_flag(meta_label, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_hidden(meta_label, true);
 
             lv_obj_t * content_label = lv_label_create(bubble);
             lv_obj_set_width(content_label, bubble_width - pad_h * 2);
@@ -2202,7 +2202,7 @@ script:
 
             lv_obj_t * raw_label = lv_label_create(bubble);
             lv_label_set_text(raw_label, content_s.c_str());
-            lv_obj_add_flag(raw_label, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_hidden(raw_label, true);
 
             lv_obj_add_event_cb(bubble, [](lv_event_t * e) {
               lv_obj_t * target = static_cast<lv_obj_t *>(lv_event_get_target(e));

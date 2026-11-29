@@ -1517,7 +1517,7 @@ static int l_ui_hide_topbar(lua_State *L) {
   lv_obj_t *app_page = get_app_page_from_lua(L);
   lvgl_call_void([app_page]() {
     lv_obj_t *bar = find_statusbar_root(get_ui_top_layer_for_page(app_page));
-    if (bar != nullptr) lv_obj_add_flag(bar, LV_OBJ_FLAG_HIDDEN);
+    if (bar != nullptr) lv_obj_set_hidden(bar, true);
   });
   return 0;
 }
@@ -1526,7 +1526,7 @@ static int l_ui_show_topbar(lua_State *L) {
   lv_obj_t *app_page = get_app_page_from_lua(L);
   lvgl_call_void([app_page]() {
     lv_obj_t *bar = find_statusbar_root(get_ui_top_layer_for_page(app_page));
-    if (bar != nullptr) lv_obj_clear_flag(bar, LV_OBJ_FLAG_HIDDEN);
+    if (bar != nullptr) lv_obj_set_hidden(bar, false);
   });
   return 0;
 }
