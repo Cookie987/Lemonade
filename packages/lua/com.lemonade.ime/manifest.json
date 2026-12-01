@@ -1,0 +1,11 @@
+{
+  "version": "1.0.0",
+  "manifest_version": 2,
+  "min_api": 1,
+  "type": "lib",
+  "id": "com.lemonade.ime",
+  "platform": ["s3_t", "s3_t_3_2"],
+  "name": "拼音词库",
+  "description": "拼音输入法的大词库（整句解码用）。安装到 SD 卡后由固件的 pinyin_ime 组件自动加载；不装或没有 SD 卡时输入法回落到内置小词库。",
+  "author": "LemonadeOS Team"
+}

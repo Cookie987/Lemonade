@@ -52,3 +52,5 @@ packages:
   - !include s3_touch/features/weather/weather.yaml
   # 聊天
   - !include s3_touch/features/message/message.yaml
+  # 拼音输入法引擎（整句解码，词库从 SD 的 lib 包加载）
+  - !include s3_touch/pinyin-ime.yaml

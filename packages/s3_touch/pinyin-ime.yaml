@@ -1,0 +1,39 @@
+# 拼音输入法引擎（整句解码 + SD 大词库）。
+#
+# 设计见 docs/ime-pinyin-improvement.md。分工：
+#   - 本组件（LemonadeOS 侧）：找词库文件、读进 PSRAM、选档、SD 插拔、解码；
+#   - LVGL fork：只负责把拼音递进来、把候选和预编辑显示出去，不碰任何路径。
+#
+# 词库以 `lib` 包分发。注意 lib 包和普通应用装在**同一个根目录**
+# （/sdcard/opt/<id>/，见 app_store 的 install_app_），桌面扫描时按
+# manifest type 把 lib 过滤掉，所以它不会出现在桌面。
+
+pinyin_ime:
+  id: pinyin_ime_engine
+  # 词库根目录与包名都由这里传进去，组件内部不写死
+  dict_dir: /sdcard/opt
+  dict_package: com.lemonade.ime
+  # 常驻 PSRAM 上限（1MB 红线，见文档 §4.2）
+  psram_limit: 1MB
+  # 注册成全局默认 provider：Lua 应用自建的键盘也会用上
+  attach_all: true
+  auto_load: true
+
+# SD 插拔跟随系统已有的事件脚本：拔出立即释放，插入等下次按键再装。
+# 用 !extend 追加，不复制整段脚本。
+esphome:
+  on_boot:
+    - priority: -50
+      then:
+        - lambda: |-
+            // SD 卡状态在启动时可能还没确定，先标记需要装载；
+            // 真正的装载在组件 loop() 里做（那时 SD 已挂好）。
+            id(pinyin_ime_engine).on_sdcard(true);
+
+script:
+  - id: !extend sd_card_inserted
+    then:
+      - lambda: 'id(pinyin_ime_engine).on_sdcard(true);'
+  - id: !extend sd_card_removed
+    then:
+      - lambda: 'id(pinyin_ime_engine).on_sdcard(false);'

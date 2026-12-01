@@ -1,0 +1,19 @@
+# 拼音词库包：数据来源与许可证
+
+本包内 `ime/dict.bin` 由 `tools/ime/ime_dict.py` 生成，数据来自：
+
+| 数据 | 来源 | 许可证 |
+| --- | --- | --- |
+| 中文词表（base / 8105） | [雾凇拼音 rime-ice](https://github.com/iDvel/rime-ice) | GPL-3.0-only |
+| 二元语言模型 | [LCCC 对话语料](https://github.com/thu-coai/CDial-GPT)（清华 CoAI） | MIT |
+
+完整义务说明见仓库里的 `tools/ime/NOTICE.md`。要点：
+
+1. **对应源码**：生成脚本 `tools/ime/ime_dict.py` 与上游词表的获取方式随固件
+   仓库公开；本包不能只发 `dict.bin`。
+2. **许可证**：本词库包整体按 GPL-3.0-only 分发，附 GPLv3 全文。
+3. **不得追加限制**：不能加「禁止商用」「禁止再分发」等与 GPLv3 冲突的条款。
+4. **修改说明**：我们按词频截断、重排、转成自定义二进制（`LIMD`），并对多份
+   词表做了概率质量归一化合并。
+
+未使用 rime-ice 的 `tencent.dict.yaml`（第三方来源，权利状态不清晰）。

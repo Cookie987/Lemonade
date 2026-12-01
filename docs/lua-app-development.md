@@ -54,7 +54,7 @@
   兼容任意版本。高于固件当前 API level 的包会在安装和启动时被拒绝并提示更新系统。
 - `type`：`"app"`（默认）或 `"lib"`。`lib` 是纯库包：没有图标和页面，不出现在桌面，
   也不会出现在设置的应用管理里；其目录与 `lib/` 子目录会被加入所有应用的
-  `package.path`（`require` 可直接加载）。安装位置为 `/sdcard/lib_packages/<id>/`。
+  `package.path`（`require` 可直接加载）。安装位置为 `/sdcard/opt/<id>/`。
 - `description`：详情页描述，也会作为本地已安装描述缓存。
 - `author`：作者。
 - `platform`：数组；当前触屏平台使用 `s3_t`。桌面扫描要求匹配。

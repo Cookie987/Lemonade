@@ -2,9 +2,9 @@ esphome:
   name: "${lemonade_device_name}"
   friendly_name: ${lemonade_device_friendly_name}
   build_flags:
-    - -DLV_USE_SYSMON=1
-    - -DLV_USE_PERF_MONITOR=1
-    - -DLV_USE_OBSERVER=1
+  # 在调试时按需打开（会占 RAM 并显示性能浮层）
+  #   - -DLV_USE_SYSMON=1
+  #   - -DLV_USE_PERF_MONITOR=1
   platformio_options:
     upload_speed: 1152000
     # JPEGDEC 的 library.properties 里有 depends=bb_spi_lcd，

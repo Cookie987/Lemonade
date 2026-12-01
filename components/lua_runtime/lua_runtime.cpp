@@ -234,11 +234,13 @@ static RtosContext *get_ctx(lua_State *L) {
 }
 
 // ---------------------------------------------------------------- app lifecycle
-static const char *LIB_PACKAGES_ROOT = "/sdcard/lib_packages";
+// 所有包（含 type=lib）都装在同一个根目录：应用商店 install_app_ 只有这一个
+// 目标目录，桌面扫描（script.yaml 的 AppScan）再按 manifest type 把 lib 过滤掉。
+static const char *LIB_PACKAGES_ROOT = "/sdcard/opt";
 
-// type=lib 包的 require 搜索路径。lib 包安装在 /sdcard/lib_packages/<id>/，
-// 模块查找顺序：包根目录（require "foo" → /sdcard/lib_packages/<id>/foo.lua）
-// 和包的 lib/ 子目录（require "foo" → /sdcard/lib_packages/<id>/lib/foo.lua）。
+// type=lib 包的 require 搜索路径。lib 包安装在 /sdcard/opt/<id>/，与普通应用同级，
+// 模块查找顺序：包根目录（require "foo" → /sdcard/opt/<id>/foo.lua）
+// 和包的 lib/ 子目录（require "foo" → /sdcard/opt/<id>/lib/foo.lua）。
 // 目录不存在或打开失败时返回空串（dirent 枚举失败只会少路径，不该让启动失败）。
 static std::string build_lib_package_path() {
   std::string result;
@@ -548,7 +550,7 @@ static void set_package_path(lua_State *L, const std::string &script_path) {
   // 1) script directory
   // 2) script directory /lib
   // 3) shared /sdcard/lib
-  // 4) type=lib 包（/sdcard/lib_packages/<id>/ 与其 lib/ 子目录）
+  // 4) type=lib 包（/sdcard/opt/<id>/ 与其 lib/ 子目录）
   std::string prefix = dir + "/?.lua;" + dir + "/lib/?.lua;" + "/sdcard/lib/?.lua;";
   prefix += build_lib_package_path();
   new_path = prefix + new_path;
