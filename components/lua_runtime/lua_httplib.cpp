@@ -104,6 +104,16 @@ static SemaphoreHandle_t g_jobs_lock = nullptr;
 static std::unordered_map<uint32_t, std::shared_ptr<HttpJob>> g_jobs;
 static uint32_t g_next_job_id = 1;
 
+// Persistent worker pool. Creating and deleting a 20 KB task per request churned PSRAM and
+// dominated the cost of rapid successive requests (e.g. looking up several words in a row),
+// so workers are created on demand, capped at HTTP_WORKER_POOL_MAX, and then kept alive
+// waiting on this queue. Queue items are owning references (`std::shared_ptr<HttpJob> *`)
+// so the worker owns the job for as long as it runs it.
+static QueueHandle_t g_queue = nullptr;
+static int g_worker_count = 0;  // guarded by g_jobs_lock
+static const int HTTP_WORKER_POOL_MAX = HTTP_MAX_INFLIGHT;
+static const int HTTP_QUEUE_LEN = 16;
+
 static void ensure_jobs_lock() {
   if (g_jobs_lock == nullptr) g_jobs_lock = xSemaphoreCreateMutex();
 }
@@ -616,9 +626,24 @@ static int lua_http_yield_cont(lua_State *L, int status, lua_KContext ctx) {
 
 static void lua_http_worker(void *arg);
 
-// Starts a worker for a request made from a coroutine. Returns 0 when the worker is
-// running (the caller must then yield with lua_http_yield_cont), or 3 with an error result
-// already pushed when the request could not be started.
+// Creates one more worker if the pool is not full yet. Caller holds g_jobs_lock.
+static bool ensure_worker_locked() {
+  if (g_worker_count >= HTTP_WORKER_POOL_MAX) return true;
+  BaseType_t ok = xTaskCreatePinnedToCoreWithCaps(lua_http_worker, "lua_http", HTTP_WORKER_STACK, nullptr, 1, nullptr, 0,
+                                                  MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (ok != pdPASS) {
+    ok = xTaskCreatePinnedToCore(lua_http_worker, "lua_http", HTTP_WORKER_STACK, nullptr, 1, nullptr, 0);
+  }
+  if (ok != pdPASS) {
+    ESP_LOGE(TAG, "Failed to create HTTP worker task (pool size %d)", g_worker_count);
+    return false;
+  }
+  g_worker_count++;
+  return true;
+}
+
+// Starts a request on the worker pool. Returns 0 when the job was queued (the caller must
+// then yield with lua_http_yield_cont), or 3 with an error result already pushed.
 static int lua_http_start_async(lua_State *L, HttpRequest &req) {
   const std::string owner = esphome::lua_runtime::lua_runtime_script_path(L);
   if (owner.empty()) {
@@ -637,33 +662,45 @@ static int lua_http_start_async(lua_State *L, HttpRequest &req) {
 
   {
     xSemaphoreTake(g_jobs_lock, portMAX_DELAY);
+    if (g_queue == nullptr) {
+      g_queue = xQueueCreate(HTTP_QUEUE_LEN, sizeof(std::shared_ptr<HttpJob> *));
+    }
+    if (g_queue == nullptr) {
+      xSemaphoreGive(g_jobs_lock);
+      luaL_unref(L, LUA_REGISTRYINDEX, job->co_ref);
+      return lua_http_push_error(L, -ESP_ERR_NO_MEM);
+    }
+
+    // Per-script limit (it used to count every script's jobs together, so one app could eat
+    // another app's quota).
     size_t inflight = 0;
     for (const auto &entry : g_jobs) {
-      if (!entry.second->done) inflight++;
+      if (entry.second->owner == owner && !entry.second->done) inflight++;
     }
     if (inflight >= HTTP_MAX_INFLIGHT) {
       xSemaphoreGive(g_jobs_lock);
       luaL_unref(L, LUA_REGISTRYINDEX, job->co_ref);
       return lua_http_push_error(L, -ESP_ERR_NO_MEM);
     }
+
+    if (!ensure_worker_locked()) {
+      xSemaphoreGive(g_jobs_lock);
+      luaL_unref(L, LUA_REGISTRYINDEX, job->co_ref);
+      return lua_http_push_error(L, -ESP_ERR_NO_MEM);
+    }
+
     job->id = g_next_job_id++;
     g_jobs[job->id] = job;
-    xSemaphoreGive(g_jobs_lock);
-  }
 
-  auto *holder = new std::shared_ptr<HttpJob>(job);
-  BaseType_t ok = xTaskCreatePinnedToCoreWithCaps(lua_http_worker, "lua_http", HTTP_WORKER_STACK, holder, 1, nullptr, 0,
-                                                  MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-  if (ok != pdPASS) {
-    ok = xTaskCreatePinnedToCore(lua_http_worker, "lua_http", HTTP_WORKER_STACK, holder, 1, nullptr, 0);
-  }
-  if (ok != pdPASS) {
-    delete holder;
-    xSemaphoreTake(g_jobs_lock, portMAX_DELAY);
-    g_jobs.erase(job->id);
+    auto *holder = new std::shared_ptr<HttpJob>(job);
+    if (xQueueSend(g_queue, &holder, 0) != pdTRUE) {
+      delete holder;
+      g_jobs.erase(job->id);
+      xSemaphoreGive(g_jobs_lock);
+      luaL_unref(L, LUA_REGISTRYINDEX, job->co_ref);
+      return lua_http_push_error(L, -ESP_ERR_NO_MEM);
+    }
     xSemaphoreGive(g_jobs_lock);
-    luaL_unref(L, LUA_REGISTRYINDEX, job->co_ref);
-    return lua_http_push_error(L, -ESP_ERR_NO_MEM);
   }
 
   return 0;
@@ -692,10 +729,10 @@ static int lua_http_request(lua_State *L) {
   }
 
   HttpResult result;
-  auto should_abort = [L]() {
-    esphome::lua_runtime::lua_abort_if_ota(L);
-    return false;
-  };
+  // Never raise from inside esp_http_client: the client has to be closed and this frame's
+  // destructors have to run first, otherwise every aborted transfer leaks the socket, the
+  // TLS context and every std::string in this frame.
+  auto should_abort = [L]() { return esphome::lua_runtime::lua_stop_pending(L); };
   auto progress = [L, &opts](size_t content_length, size_t body_length) {
     std::string callback_error;
     bool ok = lua_http_call_progress(L, opts, content_length, body_length, callback_error);
@@ -707,6 +744,10 @@ static int lua_http_request(lua_State *L) {
 
   lua_http_perform(req, result, should_abort, progress);
   lua_http_cleanup_refs(L, opts);
+
+  // Everything is closed and freed by now, so unwinding is safe. This is what actually stops
+  // a script that was blocked in a synchronous request (per-app stop, abort_all, OTA).
+  esphome::lua_runtime::lua_abort_if_stopped(L);
 
   if (!result.ok) {
     return lua_http_push_error(L, result.code);
@@ -722,27 +763,33 @@ static int lua_http_request(lua_State *L) {
   return 3;
 }
 
+// Persistent worker: pulls one job at a time and never exits, so a burst of requests does
+// not pay for task creation per request.
 static void lua_http_worker(void *arg) {
-  auto *holder = static_cast<std::shared_ptr<HttpJob> *>(arg);
-  std::shared_ptr<HttpJob> job = *holder;
-  delete holder;
+  (void) arg;
+  while (true) {
+    std::shared_ptr<HttpJob> *holder = nullptr;
+    if (xQueueReceive(g_queue, &holder, portMAX_DELAY) != pdTRUE) continue;
+    if (holder == nullptr) continue;
+    std::shared_ptr<HttpJob> job = *holder;
+    delete holder;
+    if (!job) continue;
 
-  HttpResult result;
-  auto should_abort = [&job]() { return job->cancelled.load(std::memory_order_acquire); };
-  lua_http_perform(job->req, result, should_abort, nullptr);
-  job->result = std::move(result);
+    HttpResult result;
+    auto should_abort = [&job]() { return job->cancelled.load(std::memory_order_acquire); };
+    lua_http_perform(job->req, result, should_abort, nullptr);
+    job->result = std::move(result);
 
-  {
-    ensure_jobs_lock();
-    if (g_jobs_lock != nullptr) {
-      xSemaphoreTake(g_jobs_lock, portMAX_DELAY);
-      job->done = true;
-      xSemaphoreGive(g_jobs_lock);
+    {
+      if (g_jobs_lock != nullptr) {
+        xSemaphoreTake(g_jobs_lock, portMAX_DELAY);
+        job->done = true;
+        xSemaphoreGive(g_jobs_lock);
+      }
     }
-  }
 
-  esphome::lua_runtime::lua_http_notify(job->owner);
-  vTaskDelete(nullptr);
+    esphome::lua_runtime::lua_http_notify(job->owner);
+  }
 }
 
 static const luaL_Reg HTTP_FUNCS[] = {

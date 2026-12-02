@@ -241,10 +241,10 @@ sys.taskInit(function()
 end)
 ```
 
-- **在协程里调用（例如 `sys.taskInit`）时是异步的**：请求跑在独立的 HTTP worker（20 KB PSRAM 栈）上，当前协程挂起；完成后 `rtos.receive` 恢复协程并把 `(status_code, headers, body_or_bytes)` 作为 `http.request` 的返回值。请求期间 LVGL、状态栏和其他协程继续运行。
+- **在协程里调用（例如 `sys.taskInit`）时是异步的**：请求交给常驻的 HTTP worker 池（每个 worker 20 KB PSRAM 栈，按需创建、最多 4 个，不随请求创建销毁），当前协程挂起；完成后 `rtos.receive` 恢复协程并把 `(status_code, headers, body_or_bytes)` 作为 `http.request` 的返回值。请求期间 LVGL、状态栏和其他协程继续运行。
 - 在 main chunk、定时器回调、LVGL 事件回调里调用（不可 yield）时仍是**阻塞**实现，保持旧行为。
 - 设置了 `opts.callback` / `opts.userdata`（进度回调）时走阻塞实现，因为进度回调需要 Lua 状态。
-- 每个脚本最多同时 4 个异步请求，超出会立即返回 `-ESP_ERR_NO_MEM`；失败返回同样是 `negative_error_code, nil, nil`。
+- 每个脚本最多同时 4 个异步请求，超出会立即返回 `-ESP_ERR_NO_MEM`；失败返回同样是 `negative_error_code, nil, nil`。worker 数也是 4，所以多个脚本同时请求时会排队执行（不会互相抢占名额）。
 - 应用被停止时会取消它未完成的异步请求；挂起（park）不会取消，恢复后继续投递结果。
 
 ## `switch`

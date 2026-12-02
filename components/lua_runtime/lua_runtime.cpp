@@ -161,6 +161,26 @@ void lua_abort_if_ota(lua_State *L) {
   }
 }
 
+bool lua_stop_pending(lua_State *L) {
+  if (ota_is_active()) return true;
+  if (get_abort_generation(L) != g_abort_generation) return true;
+  RtosContext *ctx = get_ctx(L);
+  return ctx != nullptr && ctx->abort_requested;
+}
+
+void lua_abort_if_stopped(lua_State *L) {
+  if (ota_is_active()) {
+    luaL_error(L, "Lua script aborted because OTA is in progress");
+  }
+  RtosContext *ctx = get_ctx(L);
+  if (ctx != nullptr && ctx->abort_requested) {
+    luaL_error(L, "Lua script aborted because runtime abort was requested");
+  }
+  if (get_abort_generation(L) != g_abort_generation) {
+    luaL_error(L, "Lua script aborted because runtime abort was requested");
+  }
+}
+
 void lua_sample_self_memory(lua_State *L) {
   RtosContext *ctx = get_ctx(L);
   if (ctx == nullptr) return;

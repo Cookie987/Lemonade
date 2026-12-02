@@ -31,6 +31,13 @@ void lua_abort_if_ota(lua_State *L);
 void lua_sample_self_memory(lua_State *L);
 // True when this state should stop (per-app stop or runtime abort_all).
 bool lua_abort_requested(lua_State *L);
+// Non-raising probe: true when OTA started, a per-app stop was requested, or abort_all()
+// bumped the generation. Used by C code that must finish its own cleanup (close sockets,
+// run destructors) before unwinding -- raising from inside esp_http_client leaks the
+// socket and the TLS context.
+bool lua_stop_pending(lua_State *L);
+// Raises the "aborted" error when lua_stop_pending() is true. Call it only after cleanup.
+void lua_abort_if_stopped(lua_State *L);
 
 // One running Lua app, for the settings "running apps" page.
 struct LuaAppInfo {

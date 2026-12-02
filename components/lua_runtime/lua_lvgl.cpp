@@ -2430,6 +2430,23 @@ void register_lvgl_api(lua_State *L, const std::string &script_path) {
   lua_setglobal(L, "ui");
 }
 
+// Only main.lua owns the app page: init.lua / one-shot scripts share the same directory and
+// would otherwise wipe the UI that main.lua is building at the same time.
+static void wipe_script_page(LuaLvglContext *ctx) {
+  if (ctx == nullptr) return;
+  static const char *suffix = "/main.lua";
+  const size_t n = 9;
+  if (ctx->script_path.size() < n || ctx->script_path.compare(ctx->script_path.size() - n, n, suffix) != 0) {
+    return;
+  }
+  lv_obj_t *page = get_app_page(dir_from_path(ctx->script_path));
+  if (page == nullptr) return;
+  lvgl_call_void([page]() {
+    if (!lv_obj_is_valid(page)) return;
+    lv_obj_clean(page);
+  });
+}
+
 void cleanup_lvgl_api(lua_State *L) {
   LuaLvglContext *ctx = get_lvgl_ctx(L);
   if (ctx == nullptr) return;
@@ -2469,6 +2486,12 @@ void cleanup_lvgl_api(lua_State *L) {
     }
     delete_lua_event_cb(L, cb);
   }
+
+  // The widgets this script built still reference the fonts/subjects that are freed below.
+  // Wipe them first, and also wipe a page that is currently on screen: release_app_page()
+  // deliberately keeps a visible page ("never wipe a visible page"), which would leave the
+  // renderer dereferencing a freed lv_font_t. A blank page is the better failure mode.
+  wipe_script_page(ctx);
 
   clear_all_font_fallback_refs(ctx);
   for (auto &entry : ctx->fonts) {
