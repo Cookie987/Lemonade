@@ -88,6 +88,9 @@ struct RtosContext {
   QueueHandle_t queue{nullptr};
   SemaphoreHandle_t lock{nullptr};
   std::unordered_map<int, RtosTimer *> timers;
+  // Timers that were disarmed but may still have a callback running on the esp_timer task.
+  // Only the owning task frees them, once no callback is in flight (sweep_retired_timers).
+  std::vector<RtosTimer *> retired_timers;
   uint32_t autogc_period{100};
   uint32_t autogc_mid{80};
   uint32_t autogc_high{90};
@@ -561,37 +564,67 @@ static void set_package_path(lua_State *L, const std::string &script_path) {
   lua_pop(L, 1);  // pop package
 }
 
-static void timer_cleanup(RtosTimer *timer) {
-  if (timer == nullptr) return;
-  if (timer->handle != nullptr) {
-    esp_timer_stop(timer->handle);
-    esp_timer_delete(timer->handle);
-  }
-  delete timer;
+// Number of rtos_timer_cb() bodies currently running on the esp_timer task. Bumped as the
+// very first statement of the callback, before it dereferences anything.
+static volatile uint32_t g_timer_cbs_inflight = 0;
+
+// esp_timer_delete() does not wait for a callback that is already running: it only re-queues
+// the handle so the esp_timer task can free it, and the callback runs with esp_timer's own
+// lock released. So a timer may never be freed while its callback can still be executing --
+// otherwise rtos_timer_cb() reads timer->ctx / timer->id / ctx->queue after they are gone,
+// which panics with LoadProhibited. Disarming is safe, freeing is not.
+static void disarm_timer(RtosTimer *timer) {
+  if (timer == nullptr || timer->handle == nullptr) return;
+  esp_timer_stop(timer->handle);
+  esp_timer_delete(timer->handle);
+  timer->handle = nullptr;
 }
 
+// Hand a disarmed timer over to the owning task for deletion. Caller holds ctx->lock.
+static void retire_timer(RtosContext *ctx, RtosTimer *timer) {
+  if (timer == nullptr) return;
+  disarm_timer(timer);
+  if (ctx == nullptr) {
+    delete timer;
+    return;
+  }
+  ctx->retired_timers.push_back(timer);
+}
+
+// Frees retired timers once no callback is running. Only the owning task calls this, so the
+// esp_timer task can never observe a half-freed RtosTimer.
+static void sweep_retired_timers(RtosContext *ctx) {
+  if (ctx == nullptr || ctx->retired_timers.empty()) return;
+  if (g_timer_cbs_inflight != 0) return;  // a callback is still running, try again later
+  std::vector<RtosTimer *> sweep;
+  if (ctx->lock != nullptr) xSemaphoreTake(ctx->lock, portMAX_DELAY);
+  sweep.swap(ctx->retired_timers);
+  if (ctx->lock != nullptr) xSemaphoreGive(ctx->lock);
+  for (RtosTimer *timer : sweep) delete timer;
+}
+
+// Runs on the esp_timer task. It must stay allocation-free, lock-free and side-effect-free
+// apart from posting the message: everything else (erasing, freeing) belongs to the task
+// that owns the context, because this callback can be running while that task tears down.
 static void rtos_timer_cb(void *arg) {
+  __atomic_fetch_add(&g_timer_cbs_inflight, 1, __ATOMIC_SEQ_CST);
+
   auto *timer = static_cast<RtosTimer *>(arg);
-  RtosContext *ctx = timer ? timer->ctx : nullptr;
-  if (timer == nullptr || ctx == nullptr || !ctx->alive || ctx->queue == nullptr) return;
+  RtosContext *ctx = timer != nullptr ? timer->ctx : nullptr;
+  if (timer != nullptr && ctx != nullptr && ctx->alive && ctx->queue != nullptr) {
+    RtosMsg msg{MSG_TIMER, timer->id, timer->repeat};
+    xQueueSend(ctx->queue, &msg, 0);
 
-  RtosMsg msg{MSG_TIMER, timer->id, timer->repeat};
-  xQueueSend(ctx->queue, &msg, 0);
-
-  if (timer->repeat == 0) {
-    if (ctx->lock) xSemaphoreTake(ctx->lock, portMAX_DELAY);
-    ctx->timers.erase(timer->id);
-    if (ctx->lock) xSemaphoreGive(ctx->lock);
-    timer_cleanup(timer);
-  } else if (timer->repeat > 0) {
-    timer->repeat--;
-    if (timer->repeat == 0) {
-      if (ctx->lock) xSemaphoreTake(ctx->lock, portMAX_DELAY);
-      ctx->timers.erase(timer->id);
-      if (ctx->lock) xSemaphoreGive(ctx->lock);
-      timer_cleanup(timer);
+    // Finite-repeat timers stop firing on their own; the owning task reaps them when it
+    // processes the message. A dropped message (queue full) leaves the timer parked until
+    // the script stops -- that script is already broken at that point.
+    if (timer->repeat > 0) {
+      timer->repeat--;
+      if (timer->repeat == 0 && timer->handle != nullptr) esp_timer_stop(timer->handle);
     }
   }
+
+  __atomic_fetch_sub(&g_timer_cbs_inflight, 1, __ATOMIC_SEQ_CST);
 }
 
 // Freeze this state's timers before the Lua task parks itself. One-shot timers restart with
@@ -638,6 +671,22 @@ static void maybe_pause_app(lua_State *L, RtosContext *ctx) {
     luaL_error(L, "Lua script aborted because runtime abort was requested");
   }
   resume_ctx_timers(ctx);
+}
+
+// Frees a timer whose callback has finished (repeat reached 0). Runs on the owning task,
+// under the context lock, so it can never race with rtos_timer_cb().
+static void rtos_timer_reap(RtosContext *ctx, int id) {
+  if (ctx == nullptr || ctx->lock == nullptr) return;
+  RtosTimer *timer = nullptr;
+  xSemaphoreTake(ctx->lock, portMAX_DELAY);
+  auto it = ctx->timers.find(id);
+  if (it != ctx->timers.end() && it->second != nullptr && it->second->repeat == 0) {
+    timer = it->second;
+    ctx->timers.erase(it);
+    retire_timer(ctx, timer);
+  }
+  xSemaphoreGive(ctx->lock);
+  sweep_retired_timers(ctx);
 }
 
 static int rtos_receive(lua_State *L) {
@@ -704,6 +753,10 @@ static int rtos_receive(lua_State *L) {
     }
   }
 
+  // Timer bookkeeping happens here, on the owning task: the esp_timer callback only posts
+  // the message, so freeing a finished timer can never race with the esp_timer task.
+  if (msg.msgid == MSG_TIMER) rtos_timer_reap(ctx, msg.id);
+
   // auto GC policy: run on receive boundary
   if (ctx->autogc_period > 0) {
     ctx->autogc_counter++;
@@ -726,6 +779,10 @@ static int rtos_receive(lua_State *L) {
     ctx->sample_counter = 0;
     sample_ctx_memory(L, ctx);
   }
+
+  // Free timers retired by rtos.timer_stop()/timer_start() as soon as no callback is
+  // running; cheap when the list is empty.
+  sweep_retired_timers(ctx);
 
   lua_pushinteger(L, msg.msgid);
   lua_pushinteger(L, msg.id);
@@ -757,10 +814,11 @@ static int rtos_timer_start(lua_State *L) {
   if (ctx->lock) xSemaphoreTake(ctx->lock, portMAX_DELAY);
   auto it = ctx->timers.find(id);
   if (it != ctx->timers.end()) {
-    timer_cleanup(it->second);
+    retire_timer(ctx, it->second);
     ctx->timers.erase(it);
   }
   if (ctx->lock) xSemaphoreGive(ctx->lock);
+  sweep_retired_timers(ctx);
 
   auto *timer = new RtosTimer{ctx, id, repeat, (uint32_t) timeout, nullptr};
 
@@ -793,7 +851,9 @@ static int rtos_timer_start(lua_State *L) {
     if (ctx->lock) xSemaphoreTake(ctx->lock, portMAX_DELAY);
     ctx->timers.erase(id);
     if (ctx->lock) xSemaphoreGive(ctx->lock);
-    timer_cleanup(timer);
+    // The timer never fired, so no callback can be in flight: safe to free right away.
+    disarm_timer(timer);
+    delete timer;
     lua_pushinteger(L, 0);
     return 1;
   }
@@ -813,11 +873,12 @@ static int rtos_timer_stop(lua_State *L) {
   if (it != ctx->timers.end()) {
     auto *timer = it->second;
     ctx->timers.erase(it);
-    if (ctx->lock) xSemaphoreGive(ctx->lock);
-    timer_cleanup(timer);
-    return 0;
+    // A callback of this timer may be running right now: only disarm it here and leave the
+    // memory to sweep_retired_timers().
+    retire_timer(ctx, timer);
   }
   if (ctx->lock) xSemaphoreGive(ctx->lock);
+  sweep_retired_timers(ctx);
   return 0;
 }
 
@@ -1099,12 +1160,60 @@ static int lua_lemonade_uid(lua_State *L) {
 
 static void rtos_cleanup(RtosContext &ctx) {
   ctx.alive = false;
+
+  // 1) Detach every timer. From here on no callback can post another message for this
+  //    context and nothing can reach the timers through the map any more.
+  std::vector<RtosTimer *> timers;
   if (ctx.lock) xSemaphoreTake(ctx.lock, portMAX_DELAY);
+  timers.reserve(ctx.timers.size());
   for (auto &kv : ctx.timers) {
-    timer_cleanup(kv.second);
+    if (kv.second != nullptr) timers.push_back(kv.second);
   }
   ctx.timers.clear();
   if (ctx.lock) xSemaphoreGive(ctx.lock);
+
+  // 2) Disarm the handles. This only stops future alarms: esp_timer_delete() hands the
+  //    handle to the esp_timer task for a deferred free and does not wait for a callback
+  //    that is already running, so the RtosTimer structs must stay alive for now.
+  for (RtosTimer *timer : timers) disarm_timer(timer);
+
+  // 3) Wait for in-flight callbacks. rtos_timer_cb() bumps g_timer_cbs_inflight before it
+  //    touches anything and only reads afterwards (no locks, no frees), so once the counter
+  //    stays zero across a scheduling boundary nothing can still be using this context.
+  //    This matters because RtosContext lives on run_file()'s stack: it dies the moment we
+  //    return, and a late callback would then read ctx->queue / ctx->lock from dead stack.
+  bool drained = true;
+  if (!timers.empty() || !ctx.retired_timers.empty()) {
+    drained = false;
+    bool zero_once = false;
+    for (int i = 0; i < 20; i++) {
+      if (g_timer_cbs_inflight == 0) {
+        if (zero_once) {
+          drained = true;
+          break;
+        }
+        zero_once = true;
+      } else {
+        zero_once = false;
+      }
+      vTaskDelay(1);
+    }
+  }
+
+  // A callback that is still running after ~200 ms means something is badly wrong (a
+  // callback must only post a message). Leaking a few dozen bytes beats freeing memory a
+  // live callback is reading: this is the same bug this whole dance exists to avoid.
+  if (!drained) {
+    ESP_LOGE(TAG, "Timer callbacks still in flight after teardown wait (%u), leaking context",
+             (unsigned) g_timer_cbs_inflight);
+    return;
+  }
+
+  // 4) Nobody can be looking at these any more: release everything.
+  for (RtosTimer *timer : timers) delete timer;
+  for (RtosTimer *timer : ctx.retired_timers) delete timer;
+  ctx.retired_timers.clear();
+  ctx.timers.clear();
 
   if (ctx.queue) {
     vQueueDelete(ctx.queue);
