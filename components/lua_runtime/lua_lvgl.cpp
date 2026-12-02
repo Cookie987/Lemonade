@@ -235,6 +235,26 @@ void rearm_app_page_launch(const std::string &app_dir) {
 // LVGL task through it.
 template<typename F> static void lvgl_call_void(F &&fn);
 
+// LVGL's keyboard keeps a raw `ta` pointer, and lv_keyboard_set_textarea() only stores it --
+// it does not register lv_keyboard_ime_on_target_deleted() on the textarea (only the
+// candidate list gets that hook, see lv_keyboard_set_candidate_list). lv_obj_clean() destroys
+// children in creation order, so a keyboard created *after* its textarea reaches
+// lv_keyboard_destructor() with an already-freed `ta`, and lv_obj_is_valid() walks ->parent
+// on that freed pointer: LoadProhibited at 0xAAAAAAAA + offsetof(lv_obj_t, parent).
+// Dropping the reference while the tree is still intact makes the destructor skip that check.
+static void detach_keyboards(lv_obj_t *obj) {
+  if (obj == nullptr) return;
+  uint32_t count = lv_obj_get_child_count(obj);
+  for (uint32_t i = 0; i < count; i++) {
+    lv_obj_t *child = lv_obj_get_child(obj, i);
+    if (child == nullptr) continue;
+    if (lv_obj_check_type(child, &lv_keyboard_class)) {
+      lv_keyboard_set_textarea(child, nullptr);
+    }
+    detach_keyboards(child);
+  }
+}
+
 // Called when an app script has stopped: drop its widgets and mark the page as needing a
 // rebuild, so the next launch builds a fresh UI instead of showing a dead one.
 void release_app_page(const std::string &app_dir) {
@@ -255,6 +275,7 @@ void release_app_page(const std::string &app_dir) {
   lvgl_call_void([page]() {
     if (!lv_obj_is_valid(page)) return;
     if (lv_screen_active() == page) return;  // never wipe a visible page
+    detach_keyboards(page);
     lv_obj_clean(page);
   });
 }
@@ -2166,6 +2187,38 @@ static void set_int_field(lua_State *L, const char *name, int value) {
   lua_setfield(L, -2, name);
 }
 
+// lv.obj_clean() / lv.obj_del() from Lua hit the same keyboard/textarea hazard as our own
+// page wipe (see detach_keyboards), so route them through the detaching versions. The
+// generated bindings in lua_lvgl_gen.h call lv_obj_clean()/lv_obj_del() directly and are
+// replaced by these two when the `lvgl` table is built.
+static int l_obj_clean_safe(lua_State *L) {
+  lv_obj_t *obj = check_obj(L, 1);
+  if (obj == nullptr) return 0;
+  lvgl_call_void([obj]() {
+    if (!lv_obj_is_valid(obj)) return;
+    detach_keyboards(obj);
+    lv_obj_clean(obj);
+  });
+  return 0;
+}
+
+static int l_obj_del_safe(lua_State *L) {
+  lv_obj_t *obj = check_obj(L, 1);
+  if (obj == nullptr) return 0;
+  lvgl_call_void([obj]() {
+    if (!lv_obj_is_valid(obj)) return;
+    detach_keyboards(obj);
+    // Deleting a textarea on its own leaves a *sibling* keyboard pointing at it, so detach
+    // the keyboards under the same parent as well.
+    if (lv_obj_check_type(obj, &lv_textarea_class)) {
+      lv_obj_t *parent = lv_obj_get_parent(obj);
+      if (parent != nullptr) detach_keyboards(parent);
+    }
+    lv_obj_del(obj);
+  });
+  return 0;
+}
+
 void register_lvgl_api(lua_State *L, const std::string &script_path) {
   std::string app_dir = dir_from_path(script_path);
   lv_obj_t *page = get_app_page(app_dir);
@@ -2412,6 +2465,12 @@ void register_lvgl_api(lua_State *L, const std::string &script_path) {
   set_int_field(L, "EVENT_SCREEN_LOADED", LV_EVENT_SCREEN_LOADED);
   set_int_field(L, "EVENT_SCREEN_UNLOADED", LV_EVENT_SCREEN_UNLOADED);
 
+  // Replace the generated obj_clean/obj_del with the keyboard-safe versions above.
+  lua_pushcfunction(L, l_obj_clean_safe);
+  lua_setfield(L, -2, "obj_clean");
+  lua_pushcfunction(L, l_obj_del_safe);
+  lua_setfield(L, -2, "obj_del");
+
   lua_setglobal(L, "lvgl");
 
   lua_newtable(L);  // ui
@@ -2443,6 +2502,7 @@ static void wipe_script_page(LuaLvglContext *ctx) {
   if (page == nullptr) return;
   lvgl_call_void([page]() {
     if (!lv_obj_is_valid(page)) return;
+    detach_keyboards(page);
     lv_obj_clean(page);
   });
 }
