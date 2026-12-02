@@ -18,6 +18,9 @@ constexpr int IME_SYL_NEXT_SLOTS = 24;
 struct DecodeResult {
   std::string text;
   std::vector<uint32_t> words;
+  /** 每个音节消耗的字母数，按解码路径的顺序。预编辑区按它画分词边界，
+   *保证「显示的分词」和「实际选中的词」是同一件事。 */
+  std::vector<uint8_t> syl_letters;
   float score{0.0f};
 };
 
@@ -61,6 +64,13 @@ class PinyinDecoder {
    */
   void segment(const char *pinyin, std::string &out) const;
 
+  /**
+   * 预编辑区要显示的文本：优先用**实际解码路径**的分词边界
+   * （`nier` 解成 ni|er 就显示 ni'er，和候选「你而」一致）；
+   * 解不出来（尾部半截、纯缩写）时才退回到 `segment()` 的最长匹配。
+   */
+  bool preedit(const char *pinyin, std::string &out) const;
+
  private:
   static constexpr int MAX_PINYIN = 64;
   static constexpr int MAX_SYL_LEN = 6;
@@ -103,6 +113,12 @@ class PinyinDecoder {
     int16_t prev_idx;    // 前驱节点在 states[prev_pos] 里的下标
     uint32_t word;       // 到达本节点所用的词，NO_WORD = 起点
     uint16_t last_syl;   // 这个词的最后一个音节，给音节二元模型用
+    /*到达本节点所用的音节序列。预编辑区要按它画分词边界（`jintian` →
+     *jin'tian），但又不能为了显示重新枚举一遍边（结果可能不一致），
+     *所以直接随状态记下来。max_word_syl_ 默认 4，这里按 4 开。*/
+    uint16_t syl[4];
+    uint8_t syl_len;
+    uint8_t initials;    // 其中几个是首字母缩写（各只占 1 个字母）
   };
   /** 某个音节的后继音节表项。 */
   struct SylNext {

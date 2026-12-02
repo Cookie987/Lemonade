@@ -1067,3 +1067,38 @@ p(词) = λ·p_语料 + (1-λ)·p_词表      λ = 0.85
 
 `shangzy` 仍然首推「上这样」而不是「上周一」：LCCC 是影视字幕语料，「上周」
 确实罕见（-91）。要修只能换更贴日常的语料或扩二元词表，不是排序问题。
+
+### 11.14 第九轮：崩溃修复与分词显示一致性
+
+#### A. `LoadProhibited` 崩溃（`lv_keyboard_destructor`）
+
+崩溃栈：`lv_obj_is_in_widget_tree` ← `lv_keyboard_destructor:742` ← `lv_obj_destruct`
+← `lv_obj_clean` ← Lua `release_app_page`。
+
+根因是 fork 里的**既有 bug**（不是本轮改动引入的）：`lv_keyboard_set_textarea()`
+**从来没有给 textarea 注册 `LV_EVENT_DELETE` 回调**（只有 `candidate_list` 注册了）。
+Lua 应用退出时整页 `lv_obj_clean`，textarea 可能先于键盘被删，`keyboard->ta` 就悬空，
+析构里的 `lv_obj_is_valid(ta)` 解引用已释放对象 → `EXCVADDR 0xAAAAAAB2`（LVGL
+的释放填充值）。
+
+修法：`set_textarea()` 里给新 textarea 注册删除回调、从旧的上摘掉。这样两种删除顺序
+都安全：
+
+- textarea 先死 → 回调把 `keyboard->ta` 置空 → 析构不再碰悬空指针；
+- 键盘先死 → 析构里把 textarea 上的回调摘掉 → 回调不会带着悬空的 keyboard 指针触发。
+
+#### B. `nier` 显示 `nie'r` 但候选是「你而」
+
+根因：预编辑区的分词用**独立的最长匹配**算（`nie`+`r`），解码器实际选的是
+`ni`+`er`。两个算法各自为政，显示和候选互相矛盾。
+
+修法：分词边界改成**来自实际解码路径**。`State` 记住每个词的音节序列，回溯时按
+「前面几个是完整音节、末尾几个是首字母缩写」换算成每个音节占几个字母：
+
+- `jintian` → `jin'tian`（完整音节按拼写长度切）
+- `nih` → `ni'h`（`h` 是缩写，占 1 个字母）
+- `nier` → `ni'er`（和解码结果「你而」一致）
+- `xian` → `xi'an`（和解码结果「西安」一致；之前显示 `xian` 而候选是西安，同样矛盾）
+
+只有解不完整（尾部半截、纯缩写）时才退回最长匹配兜底。300 句回归不变
+（mid 39% / high 41%）。

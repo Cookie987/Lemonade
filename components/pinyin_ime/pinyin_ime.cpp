@@ -206,14 +206,17 @@ const char *PinyinImeComponent::provider_preedit(const char *pinyin, void *user)
   auto *self = static_cast<PinyinImeComponent *>(user);
   if (self == nullptr || pinyin == nullptr) return nullptr;
   if (!self->ensure_loaded_()) return nullptr;
-  /*预编辑区显示「分词后的拼音」（`jintian` → `jin tian`），不显示中文。
+  /*预编辑区显示「分词后的拼音」（`jintian` → `jin'tian`），不显示中文。
    *
    *产品决定：textarea 里始终是用户打的字母，中文只出现在候选条上。这样
    *回车/切到英文时直接留下字母就是用户本来打的东西，不会被输入法改写；
-   *分词显示只是帮着看清 IME 把音节切在哪。*/
+   *分词显示只是帮着看清 IME 把音节切在哪。
+   *
+   *分词边界必须来自**实际解码路径**：之前用独立的最长匹配，`nier` 会显示成
+   *`nie'r` 而候选是「你而」（ni+er），显示和候选互相矛盾。*/
   self->preedit_buf_.clear();
-  self->decoder_->segment(pinyin, self->preedit_buf_);
-  return self->preedit_buf_.empty() ? nullptr : self->preedit_buf_.c_str();
+  if (!self->decoder_->preedit(pinyin, self->preedit_buf_)) return nullptr;
+  return self->preedit_buf_.c_str();
 }
 
 void PinyinImeComponent::provider_learn(const char *pinyin, const char *word, void *user) {

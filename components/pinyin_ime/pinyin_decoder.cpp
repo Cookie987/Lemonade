@@ -351,7 +351,16 @@ bool PinyinDecoder::run_beam_(const char *pinyin, std::vector<std::vector<State>
   if (n == 0 || n > MAX_PINYIN) return false;
   this->compute_feasible_(pinyin, n);
   states.assign(n + 1, {});
-  states[0].push_back(State{0.0f, -1, -1, -1, NO_WORD, 0xFFFF});
+  State origin{};
+  origin.score = 0.0f;
+  origin.prev_word = -1;
+  origin.prev_pos = -1;
+  origin.prev_idx = -1;
+  origin.word = NO_WORD;
+  origin.last_syl = 0xFFFF;
+  origin.syl_len = 0;
+  origin.initials = 0;
+  states[0].push_back(origin);
 
   for (int pos = 0; pos < n; pos++) {
     if (states[pos].empty()) continue;
@@ -398,14 +407,27 @@ bool PinyinDecoder::run_beam_(const char *pinyin, std::vector<std::vector<State>
                 ex.prev_pos = (int16_t) pos;
                 ex.prev_idx = (int16_t) s;
                 ex.last_syl = ed.syl[ed.syl_len - 1];
+                ex.syl_len = ed.syl_len;
+                ex.initials = ed.initials;
+                memcpy(ex.syl, ed.syl, (size_t) ed.syl_len * 2);
               }
               found = true;
               break;
             }
           }
-          if (!found)
-            bucket.push_back(
-                State{score, (int32_t) wid, (int16_t) pos, (int16_t) s, wid, ed.syl[ed.syl_len - 1]});
+          if (!found) {
+            State st{};
+            st.score = score;
+            st.prev_word = (int32_t) wid;
+            st.prev_pos = (int16_t) pos;
+            st.prev_idx = (int16_t) s;
+            st.word = wid;
+            st.last_syl = ed.syl[ed.syl_len - 1];
+            st.syl_len = ed.syl_len;
+            st.initials = ed.initials;
+            memcpy(st.syl, ed.syl, (size_t) ed.syl_len * 2);
+            bucket.push_back(st);
+          }
         }
       }
     }
@@ -425,22 +447,46 @@ bool PinyinDecoder::run_beam_(const char *pinyin, std::vector<std::vector<State>
 void PinyinDecoder::trace_(const std::vector<std::vector<State>> &states, int pos, int idx,
                            DecodeResult &out) const {
   out.words.clear();
+  out.syl_letters.clear();
   out.text.clear();
   out.score = states[pos][idx].score;
-  std::vector<uint32_t> rev;
+
+  /*回溯收集词与音节信息，再反过来拼。*/
+  struct Step {
+    uint32_t word;
+    uint16_t syl[4];
+    uint8_t syl_len;
+    uint8_t initials;
+  };
+  std::vector<Step> rev;
   int p = pos, i = idx;
   while (p > 0 && i >= 0) {
     const State &st = states[p][i];
     if (st.word == NO_WORD) break;
-    rev.push_back(st.word);
+    Step s{};
+    s.word = st.word;
+    s.syl_len = st.syl_len;
+    s.initials = st.initials;
+    memcpy(s.syl, st.syl, (size_t) st.syl_len * 2);
+    rev.push_back(s);
     p = st.prev_pos;
     i = st.prev_idx;
   }
+
   char buf[64];
-  for (auto it = rev.rbegin(); it != rev.rend(); ++it) {
-    size_t w = dict_.word_text(*it, buf, sizeof(buf));
+  for (size_t k = 0; k < rev.size(); k++) {
+    const Step &s = rev[rev.size() - 1 - k];
+    size_t w = dict_.word_text(s.word, buf, sizeof(buf));
     out.text.append(buf, w);
-    out.words.push_back(*it);
+    out.words.push_back(s.word);
+
+    /*把「这个词消耗了几个字母」拆到音节级：前面若干是完整音节，各占自己的拼写
+     *长度；末尾 `initials` 个是首字母缩写，各只占 1 个字母。这样 `nih` → ni'h、
+     *`jintian` → jin'tian、`nier` → ni'er 都能画对，而且和实际选词一致。*/
+    uint8_t full = (uint8_t) (s.syl_len - s.initials);
+    for (uint8_t q = 0; q < s.syl_len; q++) {
+      out.syl_letters.push_back(q < full ? syl_len_[s.syl[q]] : 1);
+    }
   }
 }
 
@@ -504,6 +550,33 @@ void PinyinDecoder::segment(const char *pinyin, std::string &out) const {
     first = false;
     pos += best;
   }
+}
+
+bool PinyinDecoder::preedit(const char *pinyin, std::string &out) const {
+  out.clear();
+  DecodeResult r;
+  if (decode(pinyin, r) && !r.syl_letters.empty()) {
+    /*按实际解码路径的音节画边界：`nier` 解成 ni|er 就显示 ni'er。
+     *之前用独立的「最长匹配」切分，会和解码结果不一致（显示 nie'r 而候选是
+     *「你而」），用户看到的分词等于在撒谎。*/
+    size_t pos = 0;
+    size_t n = strlen(pinyin);
+    size_t covered = 0;
+    for (uint8_t len : r.syl_letters) covered += len;
+    if (covered == n) {
+      bool first = true;
+      for (uint8_t len : r.syl_letters) {
+        if (!first) out.push_back('\'');
+        out.append(pinyin + pos, len);
+        pos += len;
+        first = false;
+      }
+      return !out.empty();
+    }
+  }
+  /*解不完整（尾部半截、纯缩写）：退回最长匹配，至少把能切的切开。*/
+  segment(pinyin, out);
+  return !out.empty();
 }
 
 int PinyinDecoder::candidates(const char *pinyin, std::vector<std::string> &out, int max) const {
