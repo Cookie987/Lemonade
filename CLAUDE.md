@@ -79,6 +79,7 @@ changelog/                     ← 每个版本一份，发布时被当作 relea
 | `app_store/` | 拉索引、下载 ZIP、解压校验、安装/卸载、刷新桌面 |
 | `sd_mmc_card/` | SD 卡（4-bit SDMMC），上游 vendored |
 | `usb_mode/` | 单 Type-C 口在「设备日志 ↔ USB 主机」之间运行时切换（S3 只有一个 USB PHY） |
+| `usb_msc/` | 「USB 读卡器模式」：把 Type-C 变成 MSC 设备、SD 卡当 U 盘交给电脑，运行时进出（`switch` 平台 `usb_msc`）。依赖 fork 里 `usb_host` 的 client/host 生命周期与 `sd_mmc_card` 的 `prepare_raw_card()` |
 | `usb_cdc_rx/` `websocket_client/` | USB CDC 接收、WebSocket 客户端 |
 | `lemonade_bootloader/` | 把 `bootloader_components/` 拷进构建目录的自定义 bootloader |
 

@@ -107,7 +107,7 @@ output:
 binary_sensor:
   - platform: gpio
     pin: GPIO39
-    id: home
+    id: home  # 实际上是电源键，按下时会唤醒设备或打开电源管理菜单，为匹配原理图写作 home
     filters:
       - settle: 20ms
     on_multi_click:

@@ -1,0 +1,279 @@
+#include "usb_msc_switch.h"
+
+#ifdef USE_ESP32
+#include <cstdio>
+
+#include "esphome/core/hal.h"
+#include "esphome/core/helpers.h"
+#include "esphome/core/log.h"
+
+#if defined(USE_ESP32_VARIANT_ESP32S3)
+// The host stack has to be stopped before a device stack can own the OTG PHY.
+#include "esphome/components/usb_host/usb_host.h"
+#include "tinyusb.h"
+#include "tusb.h"
+#include "tusb_msc_storage.h"
+#endif
+
+namespace esphome::usb_msc {
+
+static const char *const TAG = "usb_msc";
+
+#if defined(USE_ESP32_VARIANT_ESP32S3)
+
+namespace {
+
+// esp_tinyusb builds the configuration descriptor from Kconfig
+// (CONFIG_TINYUSB_MSC_ENABLED -> a single MSC interface), so only the identity
+// strings are ours. Index 0 must stay the language ID array: 0 = language, 1..3 =
+// manufacturer/product/serial of the device descriptor, 4 = MSC interface string
+// (STRID_MSC_INTERFACE in esp_tinyusb's default descriptor).
+const char LANG_ID[2] = {0x09, 0x04};
+char SERIAL_NUMBER[24] = "lemonade";
+const char *STRING_DESCRIPTORS[] = {LANG_ID, "LemonadeOS", "LemonadeOS SD Card", SERIAL_NUMBER, "SD Card"};
+constexpr int STRING_DESCRIPTOR_COUNT = 5;
+
+const tusb_desc_device_t DEVICE_DESCRIPTOR = {
+    .bLength = sizeof(tusb_desc_device_t),
+    .bDescriptorType = TUSB_DESC_DEVICE,
+    .bcdUSB = 0x0200,
+    .bDeviceClass = TUSB_CLASS_UNSPECIFIED,
+    .bDeviceSubClass = 0,
+    .bDeviceProtocol = 0,
+    .bMaxPacketSize0 = CFG_TUD_ENDPOINT0_SIZE,
+    .idVendor = 0x303A,   // Espressif VID, as every esp_tinyusb default uses
+    .idProduct = 0x4002,  // the auto-assigned "MSC" PID of esp_tinyusb
+    .bcdDevice = 0x0100,
+    .iManufacturer = 1,
+    .iProduct = 2,
+    .iSerialNumber = 3,
+    .bNumConfigurations = 1,
+};
+
+}  // namespace
+
+float UsbMscSwitch::get_setup_priority() const {
+  // After usb_host (BUS) and the usb_uart client (IO), so both are up before the
+  // switch can be flipped.
+  return setup_priority::HARDWARE;
+}
+
+void UsbMscSwitch::setup() {
+  // Card-reader mode is never resumed across a boot (see __init__.py); the state is
+  // published so HA/API shows OFF even if an old preference said otherwise.
+  this->publish_state(false);
+  if (this->sd_card_ == nullptr) {
+    ESP_LOGE(TAG, "No sd_card configured - nothing to export over USB");
+    this->mark_failed();
+  }
+}
+
+void UsbMscSwitch::write_state(bool state) {
+  if (state == this->active_) {
+    this->publish_state(state);
+    return;
+  }
+
+  if (state) {
+    if (!this->enter_msc_()) {
+      // Stay OFF: the port keeps working as a USB host / console.
+      this->publish_state(false);
+      return;
+    }
+    this->active_ = true;
+    this->publish_state(true);
+    return;
+  }
+
+  this->exit_msc_();
+  this->active_ = false;
+  this->publish_state(false);
+}
+
+bool UsbMscSwitch::enter_msc_() {
+  auto *host = usb_host::USBHost::instance();
+  if (host == nullptr || !host->is_installed()) {
+    ESP_LOGE(TAG, "USB host stack is not running - cannot hand the OTG peripheral over");
+    return false;
+  }
+  if (this->sd_card_ == nullptr) {
+    ESP_LOGE(TAG, "No sd_card configured");
+    return false;
+  }
+
+  // 1. The host library owns the OTG controller and the PHY, and IDF offers no way to
+  //    take the PHY from a live host stack: release it first.
+  if (!host->shutdown()) {
+    ESP_LOGE(TAG, "Could not stop the USB host stack - unplug any USB device from the port and retry");
+    // shutdown() may already have stopped the clients before giving up, so bring the
+    // stack back instead of leaving usb_uart dead until the next reboot.
+    this->restore_host_();
+    return false;
+  }
+
+  // 2. Take the card over at block level; FATFS goes away with it.
+  sdmmc_card_t *card = this->sd_card_->prepare_raw_card();
+  if (card == nullptr) {
+    this->restore_host_();
+    return false;
+  }
+
+  // 3. Register the card as the MSC backend, then install the device stack.
+  tinyusb_msc_sdmmc_config_t storage_config{card, nullptr, nullptr, {false, 4, 16 * 1024}};
+  esp_err_t err = tinyusb_msc_storage_init_sdmmc(&storage_config);
+  if (err != ESP_OK) {
+    ESP_LOGE(TAG, "tinyusb_msc_storage_init_sdmmc failed: %s", esp_err_to_name(err));
+    this->sd_card_->release_raw_card(card);
+    this->restore_host_();
+    return false;
+  }
+
+  // The PC keys its driver/volume cache on VID:PID + serial, so give it the chip MAC.
+  char mac[MAC_ADDRESS_BUFFER_SIZE];
+  get_mac_address_into_buffer(mac);
+  snprintf(SERIAL_NUMBER, sizeof(SERIAL_NUMBER), "%s", mac);
+  tinyusb_config_t tusb_config{};
+  tusb_config.device_descriptor = &DEVICE_DESCRIPTOR;
+  tusb_config.string_descriptor = STRING_DESCRIPTORS;
+  tusb_config.string_descriptor_count = STRING_DESCRIPTOR_COUNT;
+  tusb_config.external_phy = false;
+  err = tinyusb_driver_install(&tusb_config);
+  if (err != ESP_OK) {
+    ESP_LOGE(TAG, "tinyusb_driver_install failed: %s", esp_err_to_name(err));
+    tinyusb_msc_storage_deinit();
+    this->sd_card_->release_raw_card(card);
+    this->restore_host_();
+    return false;
+  }
+
+  this->raw_card_ = card;
+  // USB cannot survive light sleep: a pending transfer dies with it and the PC drops
+  // the device off the bus. Hold the same locks usb_mode holds in host mode.
+  this->acquire_pm_locks_();
+  ESP_LOGI(TAG, "USB card reader active - the SD card belongs to the PC until the switch is turned off");
+  return true;
+}
+
+void UsbMscSwitch::exit_msc_() {
+  // esp_tinyusb mounts the card itself when the PC ejects the volume (tud_umount_cb).
+  // Drop that mount before pulling the bus out from under it.
+  tinyusb_msc_storage_unmount();
+  esp_err_t err = tinyusb_driver_uninstall();
+  if (err != ESP_OK)
+    ESP_LOGW(TAG, "tinyusb_driver_uninstall failed: %s", esp_err_to_name(err));
+  tinyusb_msc_storage_deinit();
+
+  this->release_pm_locks_();
+
+  if (this->sd_card_ != nullptr)
+    this->sd_card_->release_raw_card(this->raw_card_);
+  this->raw_card_ = nullptr;
+
+  if (!this->restore_host_()) {
+    this->status_set_error(LOG_STR("USB host restart failed"));
+    return;
+  }
+
+  // usb_host_install() puts the PHY back into OTG host mode. Who keeps it is usb_mode's
+  // decision (USB-Serial-JTAG console vs the OTG host controller), so replay its state
+  // instead of leaving the console dead behind the user's back.
+  if (this->usb_mode_switch_ != nullptr) {
+    if (this->usb_mode_switch_->state) {
+      this->usb_mode_switch_->turn_on();
+    } else {
+      this->usb_mode_switch_->turn_off();
+    }
+  } else {
+    ESP_LOGW(TAG, "No usb_mode switch configured - the USB PHY stays with the OTG host controller");
+  }
+
+  this->status_clear_error();
+  ESP_LOGI(TAG, "USB card reader stopped - the SD card is back with the firmware");
+}
+
+bool UsbMscSwitch::restore_host_() {
+  auto *host = usb_host::USBHost::instance();
+  if (host == nullptr) {
+    ESP_LOGE(TAG, "usb_host component is gone - cannot restore the USB host stack");
+    return false;
+  }
+  if (!host->startup()) {
+    ESP_LOGE(TAG, "Failed to bring the USB host stack back up - reboot to recover");
+    return false;
+  }
+  return true;
+}
+
+// Same reasoning as usb_mode: as soon as the chip enters light sleep a pending USB
+// transfer fails and the device drops off the bus. Both locks pin the PM mode floor
+// above PM_MODE_LIGHT_SLEEP.
+void UsbMscSwitch::acquire_pm_locks_() {
+#ifdef CONFIG_PM_ENABLE
+  if (this->allow_light_sleep_ || this->pm_locks_held_)
+    return;
+
+  if (this->apb_lock_ == nullptr &&
+      esp_pm_lock_create(ESP_PM_APB_FREQ_MAX, 0, "usb_msc_apb", &this->apb_lock_) != ESP_OK) {
+    this->apb_lock_ = nullptr;
+  }
+  if (this->no_sleep_lock_ == nullptr &&
+      esp_pm_lock_create(ESP_PM_NO_LIGHT_SLEEP, 0, "usb_msc_slp", &this->no_sleep_lock_) != ESP_OK) {
+    this->no_sleep_lock_ = nullptr;
+  }
+  if (this->apb_lock_ == nullptr && this->no_sleep_lock_ == nullptr) {
+    ESP_LOGW(TAG, "Could not create power management locks - the card reader will drop out when the device sleeps");
+    return;
+  }
+  if (this->apb_lock_ != nullptr)
+    esp_pm_lock_acquire(this->apb_lock_);
+  if (this->no_sleep_lock_ != nullptr)
+    esp_pm_lock_acquire(this->no_sleep_lock_);
+  this->pm_locks_held_ = true;
+  ESP_LOGI(TAG, "PM locks held (APB max + no light sleep) while the card reader is active");
+#endif
+}
+
+void UsbMscSwitch::release_pm_locks_() {
+#ifdef CONFIG_PM_ENABLE
+  if (!this->pm_locks_held_)
+    return;
+  if (this->apb_lock_ != nullptr)
+    esp_pm_lock_release(this->apb_lock_);
+  if (this->no_sleep_lock_ != nullptr)
+    esp_pm_lock_release(this->no_sleep_lock_);
+  this->pm_locks_held_ = false;
+  ESP_LOGI(TAG, "PM locks released - light sleep is allowed again");
+#endif
+}
+
+void UsbMscSwitch::dump_config() {
+  LOG_SWITCH("", "USB Card Reader Switch", this);
+  ESP_LOGCONFIG(TAG,
+                "  Active: %s\n"
+                "  Allow light sleep while active: %s%s",
+                YESNO(this->active_), YESNO(this->allow_light_sleep_),
+                this->pm_locks_held_ ? " (PM locks held)" : "");
+}
+
+#else  // not ESP32-S3
+
+float UsbMscSwitch::get_setup_priority() const { return setup_priority::HARDWARE; }
+
+void UsbMscSwitch::setup() {
+  this->publish_state(false);
+  ESP_LOGE(TAG, "usb_msc only supports the ESP32-S3 (shared USB FSLS PHY)");
+  this->mark_failed();
+}
+
+void UsbMscSwitch::write_state(bool state) { this->publish_state(false); }
+bool UsbMscSwitch::enter_msc_() { return false; }
+void UsbMscSwitch::exit_msc_() {}
+bool UsbMscSwitch::restore_host_() { return false; }
+void UsbMscSwitch::acquire_pm_locks_() {}
+void UsbMscSwitch::release_pm_locks_() {}
+void UsbMscSwitch::dump_config() { LOG_SWITCH("", "USB Card Reader Switch", this); }
+
+#endif  // USE_ESP32_VARIANT_ESP32S3
+
+}  // namespace esphome::usb_msc
+#endif  // USE_ESP32

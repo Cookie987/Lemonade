@@ -94,6 +94,20 @@ class SdMmc : public Component {
   void set_power_ctrl_pin(GPIOPin *);
   bool is_card_available() const { return this->card_available_; }
 
+  /// Pause the 1 s detect/mount loop, e.g. while the SD bus belongs to somebody else.
+  void set_suspended(bool suspended) { this->suspended_ = suspended; }
+  bool is_suspended() const { return this->suspended_; }
+
+  /// Hand the card out at block level (no FATFS) so another stack such as USB MSC can
+  /// use it: FATFS is unmounted - which also tears the SDMMC host down - and the bus is
+  /// then brought back up for raw sector access. Returns nullptr on failure (the card is
+  /// remounted normally in that case). While the raw handle is out the component stays
+  /// suspended and reports "no card" to the rest of the firmware.
+  sdmmc_card_t *prepare_raw_card();
+  /// Undo prepare_raw_card(): deinit the raw SDMMC host, free the handle and mount
+  /// FATFS again right away.
+  void release_raw_card(sdmmc_card_t *card);
+
  protected:
   ErrorCode init_error_{ErrorCode::ERR_NONE};
   bool card_available_{false};
@@ -106,6 +120,7 @@ class SdMmc : public Component {
   uint8_t data3_pin_;
   bool mode_1bit_{false};
   GPIOPin *power_ctrl_pin_{nullptr};
+  bool suspended_{false};
 
 #ifdef USE_ESP_IDF
   sdmmc_card_t *card_{nullptr};

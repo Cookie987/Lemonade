@@ -3,6 +3,7 @@
 #ifdef USE_ESP_IDF
 #include "math.h"
 #include "esphome/core/log.h"
+#include "esp_heap_caps.h"
 #include "esp_vfs.h"
 #include "esp_vfs_fat.h"
 #include "sdmmc_cmd.h"
@@ -93,6 +94,96 @@ void SdMmc::umount() {
 
   if (ret == ESP_OK)
     ESP_LOGI(TAG, "SD card unmounted successfully");
+}
+
+// FATFS and a raw-sector consumer cannot share the card: every write FATFS caches
+// would be invisible to it, and vice versa. Unmounting through IDF
+// (esp_vfs_fat_sdcard_unmount) also deinits the SDMMC host and frees the card, so the
+// bus is brought back up here without FATFS on top.
+sdmmc_card_t *SdMmc::prepare_raw_card() {
+  this->suspended_ = true;
+
+  if (this->card_ != nullptr) {
+    esp_err_t ret = esp_vfs_fat_sdcard_unmount(MOUNT_POINT.c_str(), this->card_);
+    this->card_ = nullptr;  // freed by the unmount, whether or not it fully succeeded
+    if (ret != ESP_OK) {
+      ESP_LOGE(TAG, "Failed to release the SD card from FATFS: %s", esp_err_to_name(ret));
+      // Put the bus back into a known state before handing control to the caller.
+      sdmmc_host_deinit();
+      this->suspended_ = false;
+      this->detect_card_state_();
+      return nullptr;
+    }
+    this->publish_card_state_(false);
+  }
+
+  sdmmc_host_t host = SDMMC_HOST_DEFAULT();
+  sdmmc_slot_config_t slot_config = SDMMC_SLOT_CONFIG_DEFAULT();
+  if (this->mode_1bit_) {
+    host.flags &= ~SDMMC_HOST_FLAG_4BIT;
+    slot_config.width = 1;
+  } else {
+    slot_config.width = 4;
+  }
+#ifdef SOC_SDMMC_USE_GPIO_MATRIX
+  slot_config.clk = static_cast<gpio_num_t>(this->clk_pin_);
+  slot_config.cmd = static_cast<gpio_num_t>(this->cmd_pin_);
+  slot_config.d0 = static_cast<gpio_num_t>(this->data0_pin_);
+  if (!this->mode_1bit_) {
+    slot_config.d1 = static_cast<gpio_num_t>(this->data1_pin_);
+    slot_config.d2 = static_cast<gpio_num_t>(this->data2_pin_);
+    slot_config.d3 = static_cast<gpio_num_t>(this->data3_pin_);
+  }
+#endif
+  slot_config.flags |= SDMMC_SLOT_FLAG_INTERNAL_PULLUP;
+
+  esp_err_t err = sdmmc_host_init();
+  if (err == ESP_OK) {
+    err = sdmmc_host_init_slot(host.slot, &slot_config);
+    if (err != ESP_OK)
+      sdmmc_host_deinit();
+  }
+  if (err != ESP_OK) {
+    ESP_LOGE(TAG, "Failed to bring the SD bus up for raw access: %s", esp_err_to_name(err));
+    this->suspended_ = false;
+    this->detect_card_state_();
+    return nullptr;
+  }
+
+  auto *card = static_cast<sdmmc_card_t *>(heap_caps_calloc(1, sizeof(sdmmc_card_t), MALLOC_CAP_DMA));
+  if (card == nullptr) {
+    ESP_LOGE(TAG, "Failed to allocate the SD card handle");
+    sdmmc_host_deinit();
+    this->suspended_ = false;
+    this->detect_card_state_();
+    return nullptr;
+  }
+
+  err = sdmmc_card_init(&host, card);
+  if (err != ESP_OK) {
+    ESP_LOGE(TAG, "sdmmc_card_init failed: %s", esp_err_to_name(err));
+    heap_caps_free(card);
+    sdmmc_host_deinit();
+    this->suspended_ = false;
+    this->detect_card_state_();
+    return nullptr;
+  }
+
+  ESP_LOGI(TAG, "SD card released at block level (%u sectors of %u bytes)", static_cast<unsigned>(card->csd.capacity),
+           static_cast<unsigned>(card->csd.sector_size));
+  return card;
+}
+
+void SdMmc::release_raw_card(sdmmc_card_t *card) {
+  if (card != nullptr) {
+    sdmmc_host_deinit();
+    heap_caps_free(card);
+  }
+  this->suspended_ = false;
+  // Remount FATFS straight away so the firmware sees the card (and whatever the PC
+  // changed on it) without waiting for the next detect tick.
+  this->detect_card_state_();
+  ESP_LOGI(TAG, "SD card handed back to FATFS");
 }
 
 void SdMmc::write_file(const char *path, const uint8_t *buffer, size_t len, const char *mode) {

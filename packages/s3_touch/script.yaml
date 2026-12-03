@@ -620,6 +620,12 @@ script:
           } else {
             lv_label_set_text(id(lbl_wifi_get_info), "Wi-Fi 未连接");
           }
+          // USB 读卡器模式：真实状态由组件决定（切换失败会退回 OFF），让 UI 跟着走
+          if (id(switch_usb_storage).state) {
+            lv_obj_add_state(id(lv_switch_usb_storage), LV_STATE_CHECKED);
+          } else {
+            lv_obj_clear_state(id(lv_switch_usb_storage), LV_STATE_CHECKED);
+          }
           lv_label_set_text(id(lbl_about_hero_meta),
                             (std::string("${lemonade_version}") + " · ESPHome " + esphome_ver).c_str());
           lv_label_set_text(id(lbl_about_device_model_value), "${lemonade_device_model}");

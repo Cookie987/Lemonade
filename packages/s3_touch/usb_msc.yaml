@@ -1,0 +1,35 @@
+# ============================================================================
+# USB 读卡器模式：把 SD 卡直接交给电脑改文件（运行时进出，不用重新烧写）
+#
+#   switch OFF（默认）: 正常固件，SD 卡归 ESP32（FATFS 挂载在 /sdcard）
+#   switch ON         : Type-C 变成 USB **设备**，电脑上出现一个可读写的 U 盘，
+#                       改完拔线、关开关即可；SD 卡这时不归固件用
+#
+# 只有一个 Type-C 口、一个 USB OTG 控制器和一份内部 PHY，主机模式和设备模式
+# 不能并存，所以切进读卡器模式时会：
+#   1. 停掉 usb_host / usb_uart（fork 里的 USBHost::shutdown()，见 components/usb_msc）
+#   2. 把 SD 卡从 FATFS 上摘下来，按块设备重新初始化（sd_mmc_card::prepare_raw_card）
+#   3. 用 esp_tinyusb 的 MSC 后端把卡暴露给电脑
+# 关掉开关则原路返回：卸掉 MSC → SD 卡还给 FATFS（会立刻重新挂载）→ 重建主机栈。
+#
+# ⚠ 前提：切进读卡器模式时**口上不能插着 USB 设备**（例如 K5 电台）。
+#   IDF 的主机库不能中止在途传输，客户端还握着设备时会拒绝注销，
+#   这时开关会失败并把状态留在 OFF（日志会提示先拔掉设备）。
+#
+# ⚠ 读卡器模式下 SD 卡对固件不可见：Lua 应用、应用商店、拼音词库等都当"没插卡"，
+#   日志里的 USB 串口也没有了（那个口现在是给电脑用的 U 盘）。
+#
+# 实现与排错见 components/usb_msc/README.md。
+# ============================================================================
+switch:
+  - platform: usb_msc
+    id: switch_usb_storage
+    name: "USB 读卡器模式"
+    # 卡的所有者（hardware.yaml 里的 sd_mmc_card）
+    sd_card: sd
+    # 退出读卡器模式后由这个开关决定 PHY 归谁：装回 usb_host 会把 PHY 拉回主机模式，
+    # 而它可能是 OFF（USB-Serial-JTAG 串口/日志），所以退出时要按它的状态重放一次。
+    usb_mode_switch: switch_usb_mode
+    # 读卡器模式下组件自己持有 APB + NO_LIGHT_SLEEP 锁：light sleep 会让电脑看到
+    # 的设备掉线。真要省电就设成 true（U 盘会掉）。
+    allow_light_sleep: false

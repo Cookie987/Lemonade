@@ -180,6 +180,11 @@ void SdMmc::detect_card_state_() {
   if (this->is_failed())
     return;
 
+  // Suspended: the bus has been handed to another stack (see prepare_raw_card()), so
+  // neither probe nor remount - that would fight over the SDMMC host.
+  if (this->suspended_)
+    return;
+
   if (this->card_available_) {
     if (this->is_card_still_available_()) {
       return;
