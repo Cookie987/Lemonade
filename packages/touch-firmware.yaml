@@ -40,6 +40,8 @@ packages:
   - !include s3_touch/features/mqtt_credentials.yaml
   # USB 角色切换（设备日志 <-> 主机读 CDC 设备）
   - !include s3_touch/usb_mode.yaml
+  # USB 读卡器模式（SD 卡直接交给电脑改文件，运行时进出）
+  - !include s3_touch/usb_msc.yaml
   # 设置
   - !include s3_touch/features/setting/setting.yaml
   - !include s3_touch/features/security/security.yaml
@@ -54,3 +56,7 @@ packages:
   - !include s3_touch/features/message/message.yaml
   # 拼音输入法引擎（整句解码，词库从 SD 的 lib 包加载）
   - !include s3_touch/pinyin-ime.yaml
+
+# 崩溃时在屏上直接渲染 panic 信息并停住（按 HOME 或 120s 超时重启）。
+# 钩子由 ESPHome 的 __wrap_esp_panic_handler() 调用，见 components/panic_screen/。
+panic_screen:
