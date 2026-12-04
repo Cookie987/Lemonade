@@ -4,7 +4,7 @@
 local M = {}
 
 M.PAGE_LINES = 8          -- 每页行数
-M.LINE_UNITS = 294        -- 正文可用宽度（像素）
+M.LINE_UNITS = 292        -- 正文可用宽度（像素，留 2px 余量）
 M.READ_CHUNK = 32768      -- 每次从文件读取的字节数
 M.MAX_BOOKS = 300
 M.HISTORY_LIMIT = 12
@@ -76,20 +76,56 @@ function M.char_units(codepoint)
     if codepoint < 0x20 then
         return 0
     end
+    if codepoint >= 0x0300 and codepoint <= 0x036F then
+        return 0
+    end
+
+    -- 中文里常见的破折号、省略号、引号，宽度和普通半角不同。
+    if codepoint == 0x2026 then -- …
+        return 15
+    elseif codepoint == 0x2014 then -- —
+        return 13
+    elseif codepoint == 0x201C or codepoint == 0x201D then -- “ ”
+        return 7
+    elseif codepoint == 0x2018 or codepoint == 0x2019 then -- ‘ ’
+        return 4
+    elseif codepoint == 0x00B7 then -- ·
+        return 7
+    elseif codepoint >= 0x2E80 then
+        return 14
+    end
+
     if codepoint == 32 then
         return 4
     end
     if codepoint >= 0x30 and codepoint <= 0x39 then
-        return 9 -- 数字比普通半角略宽
+        return 9
     end
-    if codepoint < 0x7F then
+
+    -- 半角字母按 Sarasa UI SC 14px 的实际宽度处理。
+    if codepoint >= 0x41 and codepoint <= 0x5A then
+        if codepoint == 0x57 then -- W
+            return 14
+        elseif codepoint == 0x4D then -- M
+            return 13
+        elseif codepoint == 0x49 then -- I
+            return 4
+        end
+        return 10
+    end
+    if codepoint >= 0x61 and codepoint <= 0x7A then
+        if codepoint == 0x6D then -- m
+            return 12
+        elseif codepoint == 0x77 then -- w
+            return 11
+        elseif codepoint == 0x69 or codepoint == 0x6A or codepoint == 0x6C then -- i j l
+            return 4
+        elseif codepoint == 0x66 or codepoint == 0x74 then -- f t
+            return 6
+        elseif codepoint == 0x72 then -- r
+            return 7
+        end
         return 8
-    end
-    if codepoint >= 0x0300 and codepoint <= 0x036F then
-        return 0
-    end
-    if codepoint >= 0x2E80 then
-        return 14
     end
     return 8
 end

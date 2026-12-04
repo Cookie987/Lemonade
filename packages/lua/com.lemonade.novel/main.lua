@@ -194,7 +194,11 @@ local function record_progress(record)
     local page = tonumber(record.p)
     local total = tonumber(record.t)
     if page and total and total > 0 then
-        return string.format("%d/%d", page, total), value
+        local text = string.format("%d/%d", page, total)
+        if #text > 13 then
+            text = string.format("%d/%dk", page, math.floor(total / 1000))
+        end
+        return text, value
     end
     return core.percent(offset, size), value
 end
@@ -972,9 +976,9 @@ local function view_shelf(st)
                 key = "row:" .. row.path,
                 style = { x = 12, y = y, width = 296, height = SHELF_ROW_HEIGHT, bg_color = COLOR.card, bg_opa = lv.OPA_COVER, border_width = 0, shadow_width = 0, outline_width = 0, radius = 11, pad_all = 0 },
                 children = {
-                    { kind = "label", key = "title", props = { text = row.title, long_mode = lv.LABEL_LONG_MODE_DOTS }, style = { x = 12, y = 5, width = 174, height = 18, text_color = COLOR.text, text_align = lv.TEXT_ALIGN_LEFT } },
-                    { kind = "label", key = "meta", props = { text = row.folder, long_mode = lv.LABEL_LONG_MODE_DOTS }, style = { x = 12, y = 25, width = 174, height = 14, text_color = COLOR.muted, text_align = lv.TEXT_ALIGN_LEFT } },
-                    { kind = "label", key = "pct", props = { text = row.percent_text }, style = { x = 194, y = 5, width = 90, height = 18, text_color = COLOR.accent, text_align = lv.TEXT_ALIGN_RIGHT } },
+                    { kind = "label", key = "title", props = { text = row.title, long_mode = lv.LABEL_LONG_MODE_DOTS }, style = { x = 12, y = 5, width = 144, height = 18, text_color = COLOR.text, text_align = lv.TEXT_ALIGN_LEFT } },
+                    { kind = "label", key = "meta", props = { text = row.folder, long_mode = lv.LABEL_LONG_MODE_DOTS }, style = { x = 12, y = 25, width = 144, height = 14, text_color = COLOR.muted, text_align = lv.TEXT_ALIGN_LEFT } },
+                    { kind = "label", key = "pct", props = { text = row.percent_text, long_mode = lv.LABEL_LONG_MODE_CLIP }, style = { x = 164, y = 3, width = 120, height = 22, text_color = COLOR.accent, text_align = lv.TEXT_ALIGN_RIGHT } },
                     {
                         kind = "bar",
                         key = "bar",
