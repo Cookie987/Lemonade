@@ -122,14 +122,28 @@ bool UsbMscSwitch::enter_msc_() {
     return false;
   }
 
-  // 2. Take the card over at block level; FATFS goes away with it.
+  // 2. SD 卡马上要被摘掉：先让所有 Lua 应用收尾（关文件、清掉自己的 LVGL 页面），
+  //    不要等文件系统消失后让它们撞成「Lua 脚本错误」页，也减少半途写卡的概率。
+  //    放在主机栈停掉之后：那一步失败时不该白白把用户正在用的应用杀掉。
+  if (this->lua_runtime_ != nullptr) {
+    ESP_LOGI(TAG, "Stopping Lua apps before the SD card goes to the PC");
+    this->lua_runtime_->abort_all();
+    if (!this->lua_runtime_->list_apps().empty()) {
+      // A script that is still winding down cannot finish here: its LVGL cleanup is queued
+      // on the main loop, which is the one we are running on. Let the unmount go ahead - the
+      // remaining work does not touch the card.
+      ESP_LOGD(TAG, "Lua apps still winding down, taking the card anyway");
+    }
+  }
+
+  // 3. Take the card over at block level; FATFS goes away with it.
   sdmmc_card_t *card = this->sd_card_->prepare_raw_card();
   if (card == nullptr) {
     this->restore_host_();
     return false;
   }
 
-  // 3. Register the card as the MSC backend, then install the device stack.
+  // 4. Register the card as the MSC backend, then install the device stack.
   tinyusb_msc_sdmmc_config_t storage_config{card, nullptr, nullptr, {false, 4, 16 * 1024}};
   esp_err_t err = tinyusb_msc_storage_init_sdmmc(&storage_config);
   if (err != ESP_OK) {

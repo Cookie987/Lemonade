@@ -1,5 +1,6 @@
 #pragma once
 
+#include "esphome/components/lua_runtime/lua_runtime.h"
 #include "esphome/components/sd_mmc_card/sd_mmc_card.h"
 #include "esphome/components/switch/switch.h"
 #include "esphome/core/component.h"
@@ -38,6 +39,10 @@ class UsbMscSwitch : public switch_::Switch, public Component {
   /// usb_mode's switch: re-applied when the host stack comes back, because installing
   /// it puts the PHY back into host mode while the switch may say "console".
   void set_usb_mode_switch(switch_::Switch *usb_mode_switch) { this->usb_mode_switch_ = usb_mode_switch; }
+  /// Optional: Lua apps are stopped before the card is handed over, so they shut down
+  /// while the filesystem still exists instead of failing mid-IO (or half-way through a
+  /// write) once it disappears.
+  void set_lua_runtime(lua_runtime::LuaRuntime *lua_runtime) { this->lua_runtime_ = lua_runtime; }
 
   bool is_active() const { return this->active_; }
 
@@ -52,6 +57,7 @@ class UsbMscSwitch : public switch_::Switch, public Component {
 
   sd_mmc_card::SdMmc *sd_card_{nullptr};
   switch_::Switch *usb_mode_switch_{nullptr};
+  lua_runtime::LuaRuntime *lua_runtime_{nullptr};
   /// Card handle handed out by sd_mmc_card::prepare_raw_card() while active.
   sdmmc_card_t *raw_card_{nullptr};
   bool active_{false};

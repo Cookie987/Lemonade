@@ -102,6 +102,9 @@ switch:
    好消息是：要用 U 盘，本来就得把 K5 拔掉，因为只有一个口。
 2. **读卡器模式下 SD 卡对固件不可见**：Lua 应用、应用商店、拼音词库都当"没插卡"，
    `sd_mmc_card` 会 `publish_card_state_(false)`（界面上和拔卡一样）。
+   所以进入读卡器模式时会先 `lua_runtime.abort_all()` 把所有 Lua 应用停掉 —— 让它们
+   在文件系统还在的时候收尾（关文件、清自己的 LVGL 页面），而不是等卡消失后撞成
+   「Lua 脚本错误」页，也减少半途写卡的概率。
 3. **那个口这时没有日志**。要看日志走 WiFi：API / Dashboard / MQTT（本工程
    `logger.on_message` 已经把日志发到 `logs/<mac>`），或者引一根 UART0 调试线。
    USB-Serial-JTAG 驱动不卸载也没事：`usb_serial_jtag_vfs.c` 的写路径是 fail-fast
@@ -158,6 +161,7 @@ switch:
 | --- | --- |
 | 开关自己跳回 OFF | 日志 `usb_msc` 标签：多半是 `usb_host` 停不下来（设备还插着）或 `tinyusb_driver_install` 失败 |
 | 一翻开关就整机重启，backtrace 里有 `hub_uninstall` / `hcd_port_deinit` | `USBHost::shutdown()` 忘了在 uninstall 前 `usb_host_device_free_all()`：`usbh` 残留 device 占着 EP0 pipe，`hcd_port_deinit()` 变 `ESP_ERROR_CHECK` abort。fork 已修（见上），换固件即可 |
+| 一翻开关就重启，backtrace 里有 `lv_obj_is_in_widget_tree` / `cleanup_lvgl_api` / `lv_obj_is_valid` | Lua 运行时的 `LuaEventCb::obj` 是野指针：控件早就删了，但 DELETE 消息没被消费（应用被杀、队列满、handler 已 unref），teardown 里再拿它做 `lv_obj_is_valid()`。已在 `lua_lvgl.cpp` 的 `lua_event_trampoline()` 修：收到 `LV_EVENT_DELETE` 先清 `obj`/`dsc`，再走原来的提前返回 |
 | PC 上没出现 U 盘 | 先确认切成功后 `usb_msc: USB card reader active`；再确认线是数据线、口是那个 Type-C |
 | 出现了但显示"需要格式化" | 卡上没有 FAT 分区（比如整卡被写成 ext4）；本组件不改分区表，也不格式化 |
 | 写入后文件丢失/卡损坏 | 没安全弹出就拔线；或者卡本身接触不良（4-bit 下 D1/D2/D3 虚焊会读写出错） |

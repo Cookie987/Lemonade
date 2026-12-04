@@ -1117,10 +1117,22 @@ static int l_indev_get_point(lua_State *L) {
 
 static void lua_event_trampoline(lv_event_t *e) {
   auto *cb = static_cast<LuaEventCb *>(lv_event_get_user_data(e));
-  if (cb == nullptr || cb->ctx == nullptr || !cb->ctx->alive || cb->ctx->queue == nullptr) return;
-  if (cb->ref == LUA_NOREF) return;
+  if (cb == nullptr) return;
 
   lv_event_code_t code = lv_event_get_code(e);
+  if (code == LV_EVENT_DELETE) {
+    // The widget is going away right now, so forget its pointers here - *before* any of the
+    // early returns below. The DELETE message that frees the callback may never be consumed
+    // (app killed mid-flight, queue full, handler already unref'd), and the teardown in
+    // cleanup_lvgl_api() then calls lv_obj_is_valid() on whatever cb->obj still points at:
+    // a freed widget -> "EXCVADDR ... lv_obj_is_in_widget_tree".
+    cb->obj = nullptr;
+    cb->dsc = nullptr;
+  }
+
+  if (cb->ctx == nullptr || !cb->ctx->alive || cb->ctx->queue == nullptr) return;
+  if (cb->ref == LUA_NOREF) return;
+
   if (code != LV_EVENT_DELETE && cb->code_filter != LV_EVENT_ALL && code != cb->code_filter) return;
 
   LuaLvglMsg msg{};
