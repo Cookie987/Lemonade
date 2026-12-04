@@ -57,6 +57,51 @@ script:
   # 设置页公共行为（状态栏/返回见 statusbar.yaml）
   # ------------------------------------------------------------------
 
+  # ------------------------------------------------------------------
+  # USB 主机模式 / 读卡器模式互斥
+  # 两个模式抢同一个 USB OTG 外设（S3 只有一份内部 PHY），互斥动作在 C++ 里：
+  # 「谁被开启谁赢」，开一个会把另一个关掉。这里只负责让界面跟上：
+  # 开关位置跟随真实状态，被占用的那一行置灰并且点不动。
+  # ------------------------------------------------------------------
+  - id: sync_usb_switch_rows
+    then:
+      - lambda: |-
+          // 开机时 usb_mode / usb_msc 的 setup() 也会 publish 一次状态，那时 LVGL
+          // 还没把所有页面建出来（这两个 id 还是空指针），先挡掉。
+          lv_obj_t *row_mode = id(obj_row_usb_mode);
+          lv_obj_t *row_reader = id(obj_row_usb_storage);
+          if (row_mode == nullptr || row_reader == nullptr) return;
+
+          const bool host_on = id(switch_usb_mode).state;
+          const bool reader_on = id(switch_usb_storage).state;
+
+          // 开关位置跟随真实状态（组件可能自己关掉另一个，切换失败也会退回 OFF）
+          auto sync_switch = [](lv_obj_t *sw, bool on) {
+            if (lv_obj_has_state(sw, LV_STATE_CHECKED) == on) return;
+            if (on) {
+              lv_obj_add_state(sw, LV_STATE_CHECKED);
+            } else {
+              lv_obj_clear_state(sw, LV_STATE_CHECKED);
+            }
+          };
+          sync_switch(id(lv_switch_usb_mode), host_on);
+          sync_switch(id(lv_switch_usb_storage), reader_on);
+
+          // 互斥：一个模式开着，另一行就置灰、点不动
+          auto lock_row = [](lv_obj_t *row, lv_obj_t *sw, bool locked) {
+            if (locked) {
+              lv_obj_add_state(sw, LV_STATE_DISABLED);
+              lv_obj_remove_flag(sw, LV_OBJ_FLAG_CLICKABLE);
+              lv_obj_set_style_opa(row, LV_OPA_50, 0);
+            } else {
+              lv_obj_clear_state(sw, LV_STATE_DISABLED);
+              lv_obj_add_flag(sw, LV_OBJ_FLAG_CLICKABLE);
+              lv_obj_set_style_opa(row, LV_OPA_COVER, 0);
+            }
+          };
+          lock_row(row_mode, id(lv_switch_usb_mode), reader_on);
+          lock_row(row_reader, id(lv_switch_usb_storage), host_on);
+
   # 瓶中之海：进入页面时同步滑块与数值
   - id: sync_bottle_ocean
     then:

@@ -37,6 +37,18 @@ void USBModeSwitch::setup() {
 }
 
 void USBModeSwitch::write_state(bool state) {
+  // 读卡器模式（usb_msc）和主机模式抢同一个 OTG 外设：开主机模式先把读卡器关掉，
+  // 它会还回 SD 卡并重建主机栈，之后主机模式才拿得到 PHY。
+  if (state && this->msc_switch_ != nullptr && this->msc_switch_->state) {
+    ESP_LOGI(TAG, "Card reader mode is active, turning it off first");
+    this->msc_switch_->turn_off();
+    if (this->msc_switch_->state) {
+      ESP_LOGW(TAG, "Card reader mode could not be stopped, staying in device/log mode");
+      this->publish_state(false);
+      return;
+    }
+  }
+
   this->select_phy_(state);
   this->publish_state(state);
 

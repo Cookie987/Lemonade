@@ -8,6 +8,9 @@
 #       主机模式 —— Type-C 读取插上的 USB CDC 串口设备（usb_uart 的 channel）
 # 切换是运行时的，不用重新烧写（组件实现见 components/usb_mode/）
 #
+# 和「USB 读卡器模式」（usb_msc.yaml）互斥：两者都抢这份 PHY，谁被开启谁赢 ——
+# 开主机模式会先把读卡器关掉，读卡器那行随即置灰、点不动；反之亦然。
+#
 # ⚠ light sleep 会杀死 USB：
 #   - 主机模式：组件自己持有 APB max + no-light-sleep 锁（见下面 switch 的注释）
 #   - 设备模式：靠 IDF 的 CONFIG_USJ_NO_AUTO_LS_ON_CONNECTION —— 只有电脑插着时才不睡，
@@ -63,3 +66,10 @@ switch:
     # 挂起的 USB 传输以 USB_TRANSFER_STATUS_ERROR 失败、设备掉线重枚举。
     # 界面上的 APB 开关和这个锁是两回事。真要省电就设成 true（USB 会失效）。
     allow_light_sleep: false
+    # 和「USB 读卡器模式」互斥：开主机模式会先把读卡器关掉，之后读卡器那一行
+    # 在设置页里置灰、点不动（互斥逻辑在 C++ 里，这里只刷新界面）。
+    msc_switch: switch_usb_storage
+    on_turn_on:
+      - script.execute: sync_usb_switch_rows
+    on_turn_off:
+      - script.execute: sync_usb_switch_rows

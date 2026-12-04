@@ -29,6 +29,9 @@ class USBModeSwitch : public switch_::Switch, public Component {
 
   void set_reboot_on_switch(bool reboot_on_switch) { this->reboot_on_switch_ = reboot_on_switch; }
   void set_allow_light_sleep(bool allow_light_sleep) { this->allow_light_sleep_ = allow_light_sleep; }
+  /// usb_msc's card-reader switch. Host mode and card-reader mode own the same OTG
+  /// peripheral, so enabling host mode first switches the card reader off.
+  void set_msc_switch(switch_::Switch *msc_switch) { this->msc_switch_ = msc_switch; }
 
  protected:
   void write_state(bool state) override;
@@ -40,6 +43,7 @@ class USBModeSwitch : public switch_::Switch, public Component {
   bool applying_boot_state_{false};
   bool allow_light_sleep_{false};
   bool pm_locks_held_{false};
+  switch_::Switch *msc_switch_{nullptr};
 #ifdef CONFIG_PM_ENABLE
   esp_pm_lock_handle_t apb_lock_{nullptr};
   esp_pm_lock_handle_t no_sleep_lock_{nullptr};

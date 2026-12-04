@@ -110,9 +110,17 @@ switch:
 4. **light sleep 会杀死 USB**：读卡器模式自己持有 `ESP_PM_APB_FREQ_MAX` +
    `ESP_PM_NO_LIGHT_SLEEP`（逻辑和 `usb_mode` 主机模式那套一样）。
    `allow_light_sleep: true` 能省电，但 U 盘会掉。
-5. **不要在读卡器模式下动 "USB 主机模式" 开关**：那个开关会直接改 PHY 归属
-   （`usb_mode::select_phy_()`），会把正在用的设备栈打断。退出读卡器模式时
-   本组件会按它的状态重放一次（`usb_mode_switch`），所以退出后日志/主机模式正常。
+5. **和「USB 主机模式」互斥**：两个模式抢同一份 USB PHY，所以谁被开启谁赢 ——
+   开主机模式会先把读卡器关掉（`usb_mode` 的 switch 调 `msc_switch->turn_off()`），
+   反之开读卡器会先把主机模式关掉。设置页里随后把被占用的那一行置灰、去掉
+   `LV_OBJ_FLAG_CLICKABLE`，从 HA/API 硬开也会被 C++ 拒绝（日志里写原因）。
+
+   两种入口的行为略有差别，都是刻意的：
+
+   * **屏幕上**：被占用的那一行点不动（开关 DISABLED + 不可点 + 50% 透明度），
+     所以流程是「先把开着的那个关掉，再开另一个」。
+   * **HA / MQTT / API**：直接 `turn_on` 另一个会先把当前模式关掉（谁后开谁赢），
+     不会出现两个都 ON 的状态。
 6. **Windows 上先"安全弹出"再拔线**。PC 的 FAT 驱动有写缓存，拔线前没 flush
    就是文件系统损坏 —— 这条和真 U 盘一样。
 7. **速度**是 USB Full-Speed：理论上限 12 Mbps，实测几个百 KB/s 到 ~1 MB/s 量级，

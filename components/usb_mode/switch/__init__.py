@@ -11,6 +11,7 @@ DEPENDENCIES = ["esp32"]
 
 CONF_REBOOT_ON_SWITCH = "reboot_on_switch"
 CONF_ALLOW_LIGHT_SLEEP = "allow_light_sleep"
+CONF_MSC_SWITCH = "msc_switch"
 
 USBModeSwitch = usb_mode_ns.class_("USBModeSwitch", switch.Switch, cg.Component)
 
@@ -27,6 +28,9 @@ CONFIG_SCHEMA = cv.All(
             # off the bus), so host mode holds ESP_PM_APB_FREQ_MAX +
             # ESP_PM_NO_LIGHT_SLEEP unless this is explicitly allowed.
             cv.Optional(CONF_ALLOW_LIGHT_SLEEP, default=False): cv.boolean,
+            # Card-reader switch (usb_msc): both modes own the OTG peripheral, so
+            # enabling this one switches the card reader off first.
+            cv.Optional(CONF_MSC_SWITCH): cv.use_id(switch.Switch),
         }
     )
     .extend(cv.COMPONENT_SCHEMA),
@@ -39,6 +43,8 @@ async def to_code(config):
     await cg.register_component(var, config)
     cg.add(var.set_reboot_on_switch(config[CONF_REBOOT_ON_SWITCH]))
     cg.add(var.set_allow_light_sleep(config[CONF_ALLOW_LIGHT_SLEEP]))
+    if CONF_MSC_SWITCH in config:
+        cg.add(var.set_msc_switch(await cg.get_variable(config[CONF_MSC_SWITCH])))
 
 
 def _final_validate(config):

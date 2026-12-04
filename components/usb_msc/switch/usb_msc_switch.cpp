@@ -91,6 +91,17 @@ void UsbMscSwitch::write_state(bool state) {
 }
 
 bool UsbMscSwitch::enter_msc_() {
+  // 主机模式开着就先关掉它（谁被开启谁赢）：它持有 PHY 和 PM 锁，关掉等于把 PHY
+  // 还给 USB-Serial-JTAG，主机栈也会停在干净状态，之后我们才抢得到 OTG。
+  if (this->usb_mode_switch_ != nullptr && this->usb_mode_switch_->state) {
+    ESP_LOGI(TAG, "USB host mode is active, turning it off first");
+    this->usb_mode_switch_->turn_off();
+    if (this->usb_mode_switch_->state) {
+      ESP_LOGW(TAG, "Could not leave USB host mode");
+      return false;
+    }
+  }
+
   auto *host = usb_host::USBHost::instance();
   if (host == nullptr || !host->is_installed()) {
     ESP_LOGE(TAG, "USB host stack is not running - cannot hand the OTG peripheral over");

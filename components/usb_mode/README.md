@@ -71,6 +71,9 @@ switch:
   选择 PHY）。
 * `allow_light_sleep: true` —— 允许主机模式下 light sleep。默认 `false`：主机模式会持有
   `ESP_PM_APB_FREQ_MAX` + `ESP_PM_NO_LIGHT_SLEEP`，因为 **USB 扛不住 light sleep**（见下）。
+* `msc_switch: switch_usb_storage` —— 「USB 读卡器模式」（`usb_msc`）的开关。两者抢同一份
+  PHY，所以开主机模式时会先 `turn_off()` 它（读卡器会还回 SD 卡、重建主机栈）；
+  设置页再根据两个开关的状态把被占用的那一行置灰、点不动。
 
 ## 使用注意
 

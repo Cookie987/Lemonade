@@ -12,6 +12,10 @@
 #   3. 用 esp_tinyusb 的 MSC 后端把卡暴露给电脑
 # 关掉开关则原路返回：卸掉 MSC → SD 卡还给 FATFS（会立刻重新挂载）→ 重建主机栈。
 #
+# 和「USB 主机模式」互斥（设置页里两行挨着）：谁被开启谁赢，另一个会被自动关掉，
+# 而且那一行会置灰、点不动。互斥动作在 C++ 里（usb_mode 开时先 turn_off 读卡器，
+# 反之亦然），设置页只负责把界面状态摆正（script: sync_usb_switch_rows）。
+#
 # ⚠ 前提：切进读卡器模式时**口上不能插着 USB 设备**（例如 K5 电台）。
 #   IDF 的主机库不能中止在途传输，客户端还握着设备时会拒绝注销，
 #   这时开关会失败并把状态留在 OFF（日志会提示先拔掉设备）。
@@ -29,7 +33,12 @@ switch:
     sd_card: sd
     # 退出读卡器模式后由这个开关决定 PHY 归谁：装回 usb_host 会把 PHY 拉回主机模式，
     # 而它可能是 OFF（USB-Serial-JTAG 串口/日志），所以退出时要按它的状态重放一次。
+    # 同时它也是互斥的另一半：开读卡器会先把「USB 主机模式」关掉并把它那行置灰。
     usb_mode_switch: switch_usb_mode
+    on_turn_on:
+      - script.execute: sync_usb_switch_rows
+    on_turn_off:
+      - script.execute: sync_usb_switch_rows
     # 读卡器模式下组件自己持有 APB + NO_LIGHT_SLEEP 锁：light sleep 会让电脑看到
     # 的设备掉线。真要省电就设成 true（U 盘会掉）。
     allow_light_sleep: false

@@ -1338,6 +1338,7 @@ lvgl:
                               x: -10
                               text: "\uF105"
                     - obj:
+                        id: obj_row_usb_mode
                         styles: [setting_row]
                         x: 0
                         y: 44
@@ -1370,6 +1371,7 @@ lvgl:
                                       - switch.turn_off: switch_usb_mode
                                 - lambda: global_preferences->sync();
                     - obj:
+                        id: obj_row_usb_storage
                         styles: [setting_row]
                         x: 0
                         y: 88
