@@ -39,8 +39,17 @@ switch:
     # 同时它也是互斥的另一半：开读卡器会先把「USB 主机模式」关掉并把它那行置灰。
     usb_mode_switch: switch_usb_mode
     on_turn_on:
+      # 卡已经交给电脑，固件这边把它当"没有卡"，数据改走内部存储
+      - lambda: |
+          lemonade::storage().set_sd_available(false);
+          if (lemonade::chat().ready()) lemonade::chat().rebind_storage(false);
       - script.execute: sync_usb_switch_rows
     on_turn_off:
+      # 卡回到 FATFS，重新探测一次
+      - lambda: |
+          struct stat sd_stat;
+          lemonade::storage().set_sd_available(id(sd)->is_card_available() && stat("/sdcard", &sd_stat) == 0);
+          if (lemonade::chat().ready()) lemonade::chat().rebind_storage(true);
       - script.execute: sync_usb_switch_rows
     # 读卡器模式下组件自己持有 APB + NO_LIGHT_SLEEP 锁：light sleep 会让电脑看到
     # 的设备掉线。真要省电就设成 true（U 盘会掉）。

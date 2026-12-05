@@ -159,6 +159,8 @@ script:
     mode: single
     then:
       - lambda: |
+          struct stat sd_stat;
+          lemonade::storage().set_sd_available(id(sd)->is_card_available() && stat("/sdcard", &sd_stat) == 0);
           for (auto const & file : id(sd)->list_directory("/lemonade", 3))
             ESP_LOGI("SD", "File: %s\n", file.c_str());
 
@@ -180,12 +182,19 @@ script:
     mode: single
     then:
       - lambda: |
+          struct stat sd_stat;
+          lemonade::storage().set_sd_available(id(sd)->is_card_available() && stat("/sdcard", &sd_stat) == 0);
+          if (lemonade::chat().ready()) lemonade::chat().rebind_storage(true);
+      - lambda: |
           id(show_notification)->execute("SD 卡已插入", "卡已拔出", 2000);
       - script.execute: refresh_external_apps
 
   - id: sd_card_removed
     mode: single
     then:
+      - lambda: |
+          lemonade::storage().set_sd_available(false);
+          if (lemonade::chat().ready()) lemonade::chat().rebind_storage(false);
       - lvgl.resume:
           lvgl_id: lvgl_1
       - if:
@@ -1117,54 +1126,13 @@ script:
                     for (size_t i = 0; i < st->icon_count; i++) {
                       lv_obj_t *obj = st->icons[i].obj;
                       if (obj == nullptr) continue;
-                      int16_t x = nearest(get_offset_x(obj), st->grid_x, st->grid_x_count);
-                      int16_t y = nearest(get_offset_y(obj), st->grid_y, st->grid_y_count);
+                      int16_t x = lemonade::home().snap_x(get_offset_x(obj));
+                      int16_t y = lemonade::home().snap_y(get_offset_y(obj));
                       set_offset_pos(obj, x, y);
+                      if (st->icons[i].id != nullptr) lemonade::home().set_pos(st->icons[i].id, x, y);
                     }
                   }
-                  static void save_layout(EditState *st) {
-                    if (st == nullptr) return;
-                    JsonDocument doc;
-                JsonArray arr = doc["icons"].to<JsonArray>();
-                    for (size_t i = 0; i < st->icon_count; i++) {
-                      lv_obj_t *obj = st->icons[i].obj;
-                      if (obj == nullptr) continue;
-                      JsonObject item = arr.add<JsonObject>();
-                      item["id"] = st->icons[i].id;
-                      item["x"] = get_offset_x(obj);
-                      item["y"] = get_offset_y(obj);
-                    }
-                std::ofstream file("/data/app_layout.json");
-                if (!file.is_open()) {
-                  ESP_LOGW("Layout", "Failed to open /data/app_layout.json for write.");
-                  return;
-                }
-                serializeJson(doc, file);
-                file.close();
-              }
-              static void load_layout(EditState *st) {
-                if (st == nullptr) return;
-                std::ifstream file("/data/app_layout.json");
-                if (!file.is_open()) return;
-                JsonDocument doc;
-                DeserializationError err = deserializeJson(doc, file);
-                file.close();
-                if (err) {
-                  ESP_LOGW("Layout", "Failed to parse /data/app_layout.json");
-                  return;
-                }
-                if (!doc["icons"].is<JsonArray>()) return;
-                for (JsonObject item : doc["icons"].as<JsonArray>()) {
-                  const char *id = item["id"] | "";
-                  int16_t x = item["x"] | 0;
-                  int16_t y = item["y"] | 0;
-                  IconItem *icon = find_by_id(st, id);
-                  if (icon == nullptr || icon->obj == nullptr) continue;
-                  x = nearest(x, st->grid_x, st->grid_x_count);
-                  y = nearest(y, st->grid_y, st->grid_y_count);
-                  apply_pos(icon, x, y);
-                }
-              }
+
             };
 
             static const size_t MAX_ICONS = 32;
@@ -1233,6 +1201,7 @@ script:
               lv_obj_align(id(message_unread_messages_amount_indicator), LV_ALIGN_TOP_RIGHT, -4, 4);
             }
             for (size_t i = 0; i < BASE_ICONS; i++) {
+              icon_ids[i] = icons[i].id;
               icon_init_paths[i] = "";
               icon_init_ran[i] = false;
               icon_main_paths[i] = "";
@@ -1240,125 +1209,74 @@ script:
             }
             st.icon_count = BASE_ICONS;
 
-            if (tile_appcenter != nullptr) {
-              const char *base = "/sdcard/opt";
-              ESP_LOGD("AppScan", "Scanning %s", base);
-              DIR *dirp = opendir(base);
-              if (dirp != nullptr) {
-                struct dirent *ent;
-                while ((ent = readdir(dirp)) != nullptr) {
-                  const char *name = ent->d_name;
-                  if (name == nullptr) continue;
-                  if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0) continue;
-                  if (st.icon_count >= MAX_ICONS) break;
+            // 扫描 → home 模型 → 建 LVGL 图标（初始化和"刷新外部应用"共用这一份）
+            static auto build_tiles = [](EditState *st, lv_obj_t *tile) {
+              if (st == nullptr || tile == nullptr) return;
+              for (const auto &app : lemonade::home().scan("${lemonade_app_platform}")) {
+                if (st->icon_count >= MAX_ICONS) break;
+                if (lemonade::home().find(app.id) != nullptr) continue;
+                lemonade::home().add(app);
+                const size_t idx = st->icon_count;
+                icon_ids[idx] = app.id;
+                icon_titles[idx] = app.title;
+                icon_paths[idx] = app.icon_src();
+                icon_init_paths[idx] = app.init_path();
+                icon_init_ran[idx] = false;
+                icon_main_paths[idx] = app.main_path();
+                icon_main_ran[idx] = false;
+                icon_page_ids[idx] = app.page_name();
 
-                  std::string pkg = name;
-                  std::string app_dir = std::string(base) + "/" + pkg;
-                  struct stat stbuf;
-                  if (stat(app_dir.c_str(), &stbuf) != 0) {
-                    ESP_LOGD("AppScan", "Skip %s (stat failed)", app_dir.c_str());
-                    continue;
-                  }
-                  if (!S_ISDIR(stbuf.st_mode)) continue;
-
-                  std::string manifest_path = app_dir + "/manifest.json";
-                  std::ifstream file(manifest_path);
-                  if (!file.is_open()) {
-                    ESP_LOGD("AppScan", "No manifest: %s", manifest_path.c_str());
-                    continue;
-                  }
-                  JsonDocument doc;
-                  DeserializationError err = deserializeJson(doc, file);
-                  file.close();
-                  if (err) {
-                    ESP_LOGD("AppScan", "Bad manifest: %s", manifest_path.c_str());
-                    continue;
-                  }
-
-                  std::string current_platform = "${lemonade_app_platform}";
-                  bool platform_ok = false;
-                  if (doc["platform"].is<JsonArray>()) {
-                    for (JsonVariant v : doc["platform"].as<JsonArray>()) {
-                      const char *p = v.as<const char *>();
-                      if (p != nullptr && Helper::str_eq(p, "${lemonade_app_platform}")) {
-                        platform_ok = true;
-                        break;
-                      }
-                    }
-                  }
-                  if (!platform_ok) {
-                    ESP_LOGD("AppScan", "Skip %s (platform mismatch)", pkg.c_str());
-                    continue;
-                  }
-                  // type=lib 是纯库包（require 用），没有图标/页面，不进桌面。
-                  if (!Helper::str_eq(doc["type"] | "app", "app")) {
-                    ESP_LOGD("AppScan", "Skip %s (type=lib)", pkg.c_str());
-                    continue;
-                  }
-
-                  const char *app_name = doc["name"] | pkg.c_str();
-                  const char *icon_rel = doc["icon"] | "";
-                  if (icon_rel[0] == '\0') {
-                    ESP_LOGD("AppScan", "Skip %s (icon missing)", pkg.c_str());
-                    continue;
-                  }
-
-                  size_t idx = st.icon_count;
-                  icon_ids[idx] = pkg;
-                  icon_titles[idx] = app_name;
-                  icon_paths[idx] = std::string("A:") + app_dir + "/" + icon_rel;
-                  icon_init_paths[idx] = app_dir + "/init.lua";
-                  icon_init_ran[idx] = false;
-                  icon_main_paths[idx] = app_dir + "/main.lua";
-                  icon_main_ran[idx] = false;
-
-                  lv_obj_t *img = lv_img_create(tile_appcenter);
-                  lv_obj_set_size(img, 96, 96);
-                  if (auto *runtime_icon = lemonade::runtime_icon::load_png_icon((app_dir + "/" + icon_rel).c_str(), 96, 96)) {
-                    lv_img_set_src(img, runtime_icon);
-                  } else {
-                    lv_img_set_src(img, icon_paths[idx].c_str());
-                  }
-
-                  icon_page_ids[idx] = std::string("lv_page_") + pkg;
-                  for (auto &ch : icon_page_ids[idx]) {
-                    if (ch == '.') ch = '_';
-                  }
-                  lv_obj_t *page = lv_obj_create(NULL);
-                  lv_obj_clear_flag(page, LV_OBJ_FLAG_SCROLLABLE);
-                  lv_obj_set_size(page, 320, 240);
-                  lv_obj_set_style_bg_color(page, lv_color_hex(0xffffff), 0);
-
-                  lv_obj_set_user_data(page, (void *) icon_page_ids[idx].c_str());
-                  esphome::lua_runtime::register_app_page(app_dir, page);
-
-                  icons[idx] = {icon_ids[idx].c_str(), icon_titles[idx].c_str(), img, page, 0, 0};
-                  icon_pages[idx] = page;
-                  st.icon_count++;
-                  ESP_LOGD("AppScan", "Added %s (%s)", pkg.c_str(), icon_paths[idx].c_str());
+                lv_obj_t *img = lv_img_create(tile);
+                lv_obj_set_size(img, 96, 96);
+                if (auto *runtime_icon = lemonade::media::icon(app.icon_path().c_str(), 96, 96)) {
+                  lv_img_set_src(img, runtime_icon);
+                } else {
+                  lv_img_set_src(img, icon_paths[idx].c_str());
                 }
-                closedir(dirp);
-              } else {
-                ESP_LOGD("AppScan", "Failed to open %s", base);
+
+                lv_obj_t *page = lv_obj_create(NULL);
+                lv_obj_clear_flag(page, LV_OBJ_FLAG_SCROLLABLE);
+                lv_obj_set_size(page, 320, 240);
+                lv_obj_set_style_bg_color(page, lv_color_hex(0xffffff), 0);
+                lv_obj_set_user_data(page, (void *) icon_page_ids[idx].c_str());
+                esphome::lua_runtime::register_app_page(app.dir, page);
+
+                icons[idx] = {icon_ids[idx].c_str(), icon_titles[idx].c_str(), img, page, 0, 0};
+                icon_pages[idx] = page;
+                st->icon_count++;
+                ESP_LOGD("AppScan", "Added %s (%s)", app.id.c_str(), icon_paths[idx].c_str());
               }
-            } else {
-              ESP_LOGD("AppScan", "Skip scan (tile_appcenter is null)");
+            };
+
+            // 桌面模型：内置图标 + 扫描结果
+            lemonade::home().reset();
+            for (size_t i = 0; i < BASE_ICONS; i++) {
+              lemonade::ScannedApp builtin;
+              builtin.id = icons[i].id;
+              builtin.title = icons[i].title;
+              lemonade::home().add(builtin);
             }
+            build_tiles(&st, tile_appcenter);
 
             st.initialized = true;
 
-            for (size_t i = 0; i < st.icon_count; i++) {
-              if (st.icons[i].obj == nullptr) continue;
-              lv_obj_add_flag(st.icons[i].obj, LV_OBJ_FLAG_CLICKABLE);
-              int16_t off_x = st.grid_x[i % st.grid_x_count];
-              size_t row = i / st.grid_x_count;
-              int16_t off_y = st.grid_y[row < st.grid_y_count ? row : (st.grid_y_count - 1)];
-              Helper::set_offset_pos(st.icons[i].obj, off_x, off_y);
-              st.icons[i].default_x = off_x;
-              st.icons[i].default_y = off_y;
-            }
-
-            Helper::load_layout(&st);
+            // 位置：优先用布局文件里存的，没有就按网格给默认位
+            static auto apply_slots = [](EditState *st) {
+              if (st == nullptr) return;
+              for (size_t i = 0; i < st->icon_count; i++) {
+                if (st->icons[i].obj == nullptr) continue;
+                lv_obj_add_flag(st->icons[i].obj, LV_OBJ_FLAG_CLICKABLE);
+                const std::string app_id = st->icons[i].id != nullptr ? st->icons[i].id : "";
+                int16_t off_x = 0;
+                int16_t off_y = 0;
+                lemonade::home().slot_for(i, app_id, &off_x, &off_y);
+                Helper::set_offset_pos(st->icons[i].obj, off_x, off_y);
+                st->icons[i].default_x = off_x;
+                st->icons[i].default_y = off_y;
+                lemonade::home().set_pos(app_id, off_x, off_y);
+              }
+            };
+            apply_slots(&st);
 
             static auto icon_event_cb = [](lv_event_t *e) {
               EditState *st = (EditState *) lv_event_get_user_data(e);
@@ -1499,19 +1417,26 @@ script:
 
               if (code == LV_EVENT_RELEASED) {
                 if (st->dragging != obj) return;
-                    int16_t snap_x = Helper::nearest(Helper::get_offset_x(obj), st->grid_x, st->grid_x_count);
-                    int16_t snap_y = Helper::nearest(Helper::get_offset_y(obj), st->grid_y, st->grid_y_count);
+                    int16_t snap_x = lemonade::home().snap_x(Helper::get_offset_x(obj));
+                    int16_t snap_y = lemonade::home().snap_y(Helper::get_offset_y(obj));
                     IconItem *other = Helper::find_by_pos(st, snap_x, snap_y, obj);
                     if (other && other->obj) {
                       Helper::set_offset_pos(other->obj, st->drag_start_x, st->drag_start_y);
+                      if (other->id != nullptr) {
+                        lemonade::home().set_pos(other->id, st->drag_start_x, st->drag_start_y);
+                      }
                     }
                     Helper::set_offset_pos(obj, snap_x, snap_y);
+                    IconItem *moved = Helper::find_by_obj(st, obj);
+                    if (moved != nullptr && moved->id != nullptr) {
+                      lemonade::home().set_pos(moved->id, snap_x, snap_y);
+                    }
                 st->dragging = nullptr;
                 lv_obj_t *parent = lv_obj_get_parent(obj);
                 if (parent) {
                   lv_obj_add_flag(parent, LV_OBJ_FLAG_SCROLLABLE);
                 }
-                Helper::save_layout(st);
+                lemonade::home().save_layout();
                 if (st->edit_mode) {
                   Helper::start_wiggle(obj, 0);
                 }
@@ -1542,7 +1467,7 @@ script:
                 }
                 Helper::stop_all_wiggle(st);
                 Helper::snap_all(st);
-                Helper::save_layout(st);
+                lemonade::home().save_layout();
                 lv_obj_set_hidden(id(btn_edit_done), true);
               }, LV_EVENT_CLICKED, &st);
             }
@@ -1608,111 +1533,23 @@ script:
                 }
                 st->icon_count = BASE_ICONS;
 
-                const char *base = "/sdcard/opt";
-                ESP_LOGD("AppScan", "Refresh scanning %s", base);
-                DIR *dirp = opendir(base);
-                if (dirp != nullptr) {
-                  struct dirent *ent;
-                  while ((ent = readdir(dirp)) != nullptr) {
-                    const char *name = ent->d_name;
-                    if (name == nullptr) continue;
-                    if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0) continue;
-                    if (st->icon_count >= MAX_ICONS) break;
-
-                    std::string pkg = name;
-                    std::string app_dir = std::string(base) + "/" + pkg;
-                    struct stat stbuf;
-                    if (stat(app_dir.c_str(), &stbuf) != 0 || !S_ISDIR(stbuf.st_mode)) {
-                      continue;
-                    }
-
-                    std::string manifest_path = app_dir + "/manifest.json";
-                    std::ifstream file(manifest_path);
-                    if (!file.is_open()) {
-                      continue;
-                    }
-                    JsonDocument doc;
-                    DeserializationError err = deserializeJson(doc, file);
-                    file.close();
-                    if (err) {
-                      continue;
-                    }
-
-                    std::string current_platform = "${lemonade_app_platform}";
-                    bool platform_ok = false;
-                    if (doc["platform"].is<JsonArray>()) {
-                      for (JsonVariant v : doc["platform"].as<JsonArray>()) {
-                        const char *p = v.as<const char *>();
-                        if (p != nullptr && Helper::str_eq(p, "${lemonade_app_platform}")) {
-                          platform_ok = true;
-                          break;
-                        }
-                      }
-                    }
-                    if (!platform_ok) {
-                      continue;
-                    }
-                    // type=lib 是纯库包（require 用），不进桌面。
-                    if (!Helper::str_eq(doc["type"] | "app", "app")) {
-                      continue;
-                    }
-
-                    const char *app_name = doc["name"] | pkg.c_str();
-                    const char *icon_rel = doc["icon"] | "";
-                    if (icon_rel[0] == '\0') {
-                      continue;
-                    }
-
-                    size_t idx = st->icon_count;
-                    icon_ids[idx] = pkg;
-                    icon_titles[idx] = app_name;
-                    icon_paths[idx] = std::string("A:") + app_dir + "/" + icon_rel;
-                    icon_init_paths[idx] = app_dir + "/init.lua";
-                    icon_init_ran[idx] = false;
-                    icon_main_paths[idx] = app_dir + "/main.lua";
-                    icon_main_ran[idx] = false;
-
-                    lv_obj_t *img = lv_img_create(tile_appcenter);
-                    lv_obj_set_size(img, 96, 96);
-                    if (auto *runtime_icon = lemonade::runtime_icon::load_png_icon((app_dir + "/" + icon_rel).c_str(), 96, 96)) {
-                      lv_img_set_src(img, runtime_icon);
-                    } else {
-                      lv_img_set_src(img, icon_paths[idx].c_str());
-                    }
-
-                    icon_page_ids[idx] = std::string("lv_page_") + pkg;
-                    for (auto &ch : icon_page_ids[idx]) {
-                      if (ch == '.') ch = '_';
-                    }
-
-                    lv_obj_t *page = lv_obj_create(NULL);
-                    lv_obj_clear_flag(page, LV_OBJ_FLAG_SCROLLABLE);
-                    lv_obj_set_size(page, 320, 240);
-                    lv_obj_set_style_bg_color(page, lv_color_hex(0xffffff), 0);
-                    lv_obj_set_user_data(page, (void *) icon_page_ids[idx].c_str());
-                    esphome::lua_runtime::register_app_page(app_dir, page);
-
-                    icons[idx] = {icon_ids[idx].c_str(), icon_titles[idx].c_str(), img, page, 0, 0};
-                    icon_pages[idx] = page;
-                    st->icon_count++;
-                  }
-                  closedir(dirp);
+                // 桌面模型重建：内置图标 + 重新扫描（扫描逻辑只有一份，在 build_tiles 里）
+                lemonade::home().reset();
+                for (size_t i = 0; i < BASE_ICONS; i++) {
+                  lemonade::ScannedApp builtin;
+                  builtin.id = icons[i].id;
+                  builtin.title = icons[i].title;
+                  lemonade::home().add(builtin);
                 }
+                build_tiles(st, tile_appcenter);
+                apply_slots(st);
 
                 for (size_t i = 0; i < st->icon_count; i++) {
                   if (st->icons[i].obj == nullptr) continue;
-                  lv_obj_add_flag(st->icons[i].obj, LV_OBJ_FLAG_CLICKABLE);
-                  int16_t off_x = st->grid_x[i % st->grid_x_count];
-                  size_t row = i / st->grid_x_count;
-                  int16_t off_y = st->grid_y[row < st->grid_y_count ? row : (st->grid_y_count - 1)];
-                  Helper::set_offset_pos(st->icons[i].obj, off_x, off_y);
-                  st->icons[i].default_x = off_x;
-                  st->icons[i].default_y = off_y;
                   if (!icon_event_bound[i]) {
                     lv_obj_add_event_cb(st->icons[i].obj, icon_event_cb, LV_EVENT_ALL, st);
                     icon_event_bound[i] = true;
                   }
                 }
-                Helper::load_layout(st);
               }, LV_EVENT_ALL, &refresh_ctx);
             }

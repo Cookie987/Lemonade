@@ -75,6 +75,7 @@ changelog/                     ← 每个版本一份，发布时被当作 relea
 
 | 目录 | 作用 |
 | --- | --- |
+| `lemonade/` | **服务层**（`lemonade:` 配置块）：`storage` 存储介质（内部 flash / SD 卡，运行时切换）+ 原子写/追加写、`log_store`+`chat` 聊天消息 RAM ring 与追加式落盘、`media` 运行时图片（背景 JPEG / 图标 PNG）解码缓存、`home` 主屏幕模型（应用扫描/图标表/网格/布局持久化）。约定：**组件里不放 LVGL 对象、不做页面布局、不跑动画**，YAML 里用 `lemonade::storage()` / `chat()` / `media()` / `home()` 这些自由函数调用 |
 | `lua_runtime/` | Lua 5.4 运行时（自带 Lua 源码，`lua.c`/`luac.c` 被 `FILTER_SOURCE_FILES` 排除），`lua_*.cpp` 是 `lvgl`/`sys`/`http`/`fskv`/`ui` 等 API 绑定；`lua_lvgl_gen.h` 由 `tools/gen_lvgl_bindings.py` 按 `lvgl_bindings.txt` 从 LVGL 头文件生成 |
 | `app_store/` | 拉索引、下载 ZIP、解压校验、安装/卸载、刷新桌面 |
 | `sd_mmc_card/` | SD 卡（4-bit SDMMC），上游 vendored |

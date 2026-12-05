@@ -53,23 +53,9 @@ script:
                       bool is_active_contact = chat_open && !active_contact.empty() && (from_name == active_contact || (from_name == id(uid) && to_name == active_contact));
                       bool contact_favorite = false;
                       {
-                        std::ifstream file("/data/contacts.json");
-                        std::string config_json;
-                        if (file.is_open()) {
-                          std::string line;
-                          while (std::getline(file, line)) config_json += line + "";
-                          file.close();
-                        }
-                        if (!config_json.empty()) {
-                          JsonDocument contact_doc;
-                          DeserializationError contact_error = deserializeJson(contact_doc, config_json);
-                          if (!contact_error) {
-                            JsonObject contacts = contact_doc["contacts"].as<JsonObject>();
-                            if (!contacts.isNull() && !contacts[from_name.c_str()].isNull()) {
-                              contact_favorite = contacts[from_name.c_str()]["favorite"] | false;
-                            }
-                          }
-                        }
+                        // 联系人已经在内存里，没必要为了一条消息去读 contacts.json
+                        const lemonade::Contact *entry = lemonade::chat().find_contact(from_name);
+                        if (entry != nullptr) contact_favorite = entry->favorite;
                       }
                       bool global_dnd = id(message_dnd_switch).state;
                       bool only_favorite = id(message_only_favorite_switch).state;

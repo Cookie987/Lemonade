@@ -172,11 +172,25 @@ switch:
     widget: switch_message_favorite_global
     restore_mode: RESTORE_DEFAULT_OFF
 
+  # 聊天数据是否优先写入 SD 卡（默认开：flash 写会连带冻住 LVGL 的 PSRAM 绘制）
+  - platform: lvgl
+    id: message_storage_sd_switch
+    widget: switch_message_storage_sd
+    restore_mode: RESTORE_DEFAULT_ON
+
 script:
   - id: message_settings_refresh
     mode: restart
     then:
       - lambda: global_preferences->sync();
+      - lambda: |
+          // 存储偏好跟着设置页的开关走。
+          // 打开时把数据迁移到 SD 卡；关掉时不迁移，历史留在 SD 上，只有新消息写回内部存储。
+          const bool prefer_sd = id(message_storage_sd_switch).state;
+          if (prefer_sd != lemonade::storage().prefer_sd()) {
+            lemonade::storage().set_prefer_sd(prefer_sd);
+            lemonade::chat().rebind_storage(prefer_sd);
+          }
       - script.execute:
           id: close_notification
           notification_message: "消息"
@@ -209,43 +223,13 @@ script:
     mode: restart
     then:
       - lambda: |
-          bool show_private = false;
-          bool show_public = false;
           bool global_dnd = id(message_dnd_switch).state;
           bool channel_dnd = id(message_channel_dnd_switch).state;
           bool only_favorite = id(message_only_favorite_switch).state;
 
-          if (!global_dnd) {
-            std::ifstream file("/data/contacts.json");
-            std::string config_json;
-            if (file.is_open()) {
-              std::string line;
-              while (std::getline(file, line)) config_json += line + "";
-              file.close();
-            }
-
-            if (!config_json.empty()) {
-              JsonDocument doc;
-              DeserializationError error = deserializeJson(doc, config_json);
-              if (!error) {
-                JsonObject contacts = doc["contacts"].as<JsonObject>();
-                if (!contacts.isNull()) {
-                  for (JsonPair kv : contacts) {
-                    bool favorite = kv.value()["favorite"] | false;
-                    uint8_t unread = kv.value()["unread"] | 0;
-                    if (unread > 0 && (!only_favorite || favorite)) {
-                      show_private = true;
-                      break;
-                    }
-                  }
-                }
-              }
-            }
-          }
-
-          if (!global_dnd && !channel_dnd && !only_favorite && id(unread_messages_public_badge) > 0) {
-            show_public = true;
-          }
+          // 全部走内存模型，不再为了一个红点去读盘解析 contacts.json
+          bool show_private = !global_dnd && lemonade::chat().any_unread(only_favorite);
+          bool show_public = !global_dnd && !channel_dnd && !only_favorite && id(unread_messages_public_badge) > 0;
 
           if (show_private || show_public) {
             lv_obj_set_hidden(id(message_unread_messages_amount_indicator), false);
@@ -256,15 +240,8 @@ script:
   - id: contacts_init_file
     then:
       - lambda: |
-          struct stat st;
-          if (stat("/data/contacts.json", &st) == 0) {
-            ESP_LOGI("Chat", "/data/contacts.json exists");
-            return;
-          }
-          std::ofstream file("/data/contacts.json", std::ios::trunc);
-          file << "{\"contacts\":{}}";
-          file.close();
-          ESP_LOGI("Chat", "Created /data/contacts.json");
+          // 联系人由聊天组件统一管理（内存模型 + 去抖落盘），setup 幂等
+          if (!lemonade::chat().ready()) lemonade::chat().setup();
 
   - id: contacts_refresh_list
     mode: queued
@@ -273,53 +250,15 @@ script:
           lv_obj_t * list = id(list_message_contacts);
           if (list == nullptr) return;
 
-          // Clear and rebuild list
           lv_obj_clean(list);
 
-          // Load contacts JSON
-          std::ifstream file("/data/contacts.json");
-          std::string config_json;
-          if (file.is_open()) {
-            std::string line;
-            while (std::getline(file, line)) {
-              config_json += line + "";
-            }
-            file.close();
-          }
-          else {
-            ESP_LOGW("Chat", "contacts.json not found");
-          }
-          ESP_LOGD("Chat", "contacts.json: %s", config_json.c_str());
-          JsonDocument doc;
-          bool parsed_ok = true;
-          if (!config_json.empty()) {
-            DeserializationError error = deserializeJson(doc, config_json);
-            if (error) {
-              ESP_LOGW("Chat", "Failed to parse contacts.json: %s", error.c_str());
-              parsed_ok = false;
-            }
-          }
-          else {
-            parsed_ok = false;
-          }
-
-          if (!parsed_ok) {
-            // recover with empty object
-            doc.clear();
-            doc["contacts"].to<JsonObject>();
-            std::ofstream file_fix("/data/contacts.json", std::ios::trunc);
-            serializeJson(doc, file_fix);
-            file_fix.close();
-          }
-
-          JsonObject contacts = doc["contacts"].as<JsonObject>();
-          if (contacts.isNull()) {
-            contacts = doc["contacts"].to<JsonObject>();
-          }
+          // 联系人来自聊天组件的内存模型（加锁快照，渲染时不会被 MQTT 任务改到）
+          std::vector<lemonade::Contact> contacts;
+          lemonade::chat().snapshot_contacts(&contacts);
           bool global_dnd = id(message_dnd_switch).state;
           bool only_favorite = id(message_only_favorite_switch).state;
 
-          ESP_LOGD("Chat", "contacts.size(): %u", (unsigned)contacts.size());
+          ESP_LOGD("Chat", "contacts: %u 个", (unsigned) contacts.size());
           lv_obj_set_style_pad_all(list, 8, 0);
           lv_obj_set_style_pad_row(list, 6, 0);
           auto now = id(ntp_time).now();
@@ -337,7 +276,7 @@ script:
           };
           static const uint32_t avatar_colors[] = {0x5B8FF9, 0xE8A33D, 0x35A16B, 0x9B7BD8, 0xE35D5D};
 
-          if (contacts.size() == 0) {
+          if (contacts.empty()) {
             lv_obj_t *empty = lv_label_create(list);
             lv_obj_set_width(empty, lv_pct(100));
             lv_label_set_text(empty, "还没有联系人\n点右上角 + 添加");
@@ -348,24 +287,20 @@ script:
             lv_obj_set_style_pad_top(empty, 50, 0);
           }
           else {
-            // 星标联系人排前面，其余保持 JSON 里的顺序
-            std::vector<std::string> ordered_contacts;
-            for (JsonPair kv : contacts) {
-              std::string c = kv.key().c_str();
-              if (c.empty()) continue;
-              if (kv.value()["favorite"] | false) ordered_contacts.push_back(c);
+            // 星标联系人排前面，其余保持加入顺序
+            std::vector<const lemonade::Contact *> ordered_contacts;
+            for (const auto &c : contacts) {
+              if (c.favorite) ordered_contacts.push_back(&c);
             }
-            for (JsonPair kv : contacts) {
-              std::string c = kv.key().c_str();
-              if (c.empty()) continue;
-              if (!(kv.value()["favorite"] | false)) ordered_contacts.push_back(c);
+            for (const auto &c : contacts) {
+              if (!c.favorite) ordered_contacts.push_back(&c);
             }
-            for (const auto &contact : ordered_contacts) {
-              JsonObject cv = contacts[contact.c_str()].as<JsonObject>();
-              bool favorite = cv["favorite"] | false;
-              uint8_t unread = cv["unread"] | 0;
-              std::string last_message = cv["last_message"] | "";
-              std::string last_time = cv["last_time"] | "";
+            for (const auto *cv : ordered_contacts) {
+              const std::string contact = cv->name;
+              bool favorite = cv->favorite;
+              uint8_t unread = cv->unread;
+              std::string last_message = cv->last_message;
+              std::string last_time = cv->last_time;
               std::string preview = last_message.empty() ? "点击开始聊天" : last_message;
 
               lv_obj_t *row = lv_obj_create(list);
@@ -494,9 +429,7 @@ script:
     then:
       - lambda: |
           std::string name = contact;
-          auto is_space = [](char c) {
-            return c == ' ' || c == '\t' || c == '\n' || c == '\r';
-          };
+          auto is_space = [](char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; };
           while (!name.empty() && is_space(name.front())) name.erase(name.begin());
           while (!name.empty() && is_space(name.back())) name.pop_back();
 
@@ -504,55 +437,12 @@ script:
             id(show_notification)->execute("联系人不能为空", "", 2000);
             return;
           }
-
-          std::ifstream file("/data/contacts.json");
-          std::string config_json;
-          if (file.is_open()) {
-            std::string line;
-            while (std::getline(file, line)) {
-              config_json += line + "";
-            }
-            file.close();
-          }
-
-          JsonDocument doc;
-          if (!config_json.empty()) {
-            DeserializationError error = deserializeJson(doc, config_json);
-            if (error) {
-              ESP_LOGW("Chat", "Failed to parse contacts.json: %s", error.c_str());
-              doc.clear();
-            }
-          }
-
-          // Migrate old array format to object format
-          if (doc["contacts"].is<JsonArray>()) {
-            std::vector<std::string> names;
-            for (JsonVariant item : doc["contacts"].as<JsonArray>()) {
-              std::string n = item.as<std::string>();
-              if (!n.empty()) names.push_back(n);
-            }
-            doc.clear();
-            JsonObject contacts_obj = doc["contacts"].to<JsonObject>();
-            for (auto &n : names) {
-              contacts_obj[n.c_str()]["favorite"] = false;
-              contacts_obj[n.c_str()]["unread"] = 0;
-            }
-          }
-
-          JsonObject contacts = doc["contacts"].as<JsonObject>();
-          if (contacts.isNull()) {
-            contacts = doc["contacts"].to<JsonObject>();
-          }
-          if (!contacts[name.c_str()].isNull()) {
+          if (lemonade::chat().find_contact(name) != nullptr) {
             id(show_notification)->execute("联系人已存在", "", 2000);
             return;
           }
-          contacts[name.c_str()]["favorite"] = false;
-          contacts[name.c_str()]["unread"] = 0;
-
-          std::ofstream file1("/data/contacts.json", std::ios::trunc);
-          serializeJson(doc, file1);
-          file1.close();
+          lemonade::chat().touch_contact(name);
+          lemonade::chat().save_contacts();
 
           id(contacts_refresh_list)->execute();
 
@@ -568,50 +458,9 @@ script:
             id(show_notification)->execute("你~删~不~掉~我~哦~~ :)", "", 2000);
             return;
           }
-
-          std::ifstream file("/data/contacts.json");
-          std::string config_json;
-          if (file.is_open()) {
-            std::string line;
-            while (std::getline(file, line)) {
-              config_json += line + "";
-            }
-            file.close();
-          }
-
-          JsonDocument doc;
-          if (!config_json.empty()) {
-            DeserializationError error = deserializeJson(doc, config_json);
-            if (error) {
-              ESP_LOGW("Chat", "Failed to parse contacts.json: %s", error.c_str());
-              return;
-            }
-          }
-
-          bool removed = false;
-          if (doc["contacts"].is<JsonObject>()) {
-            JsonObject contacts = doc["contacts"].as<JsonObject>();
-            if (!contacts[target.c_str()].isNull()) {
-              contacts.remove(target.c_str());
-              removed = true;
-            }
-          }
-          else if (doc["contacts"].is<JsonArray>()) {
-            JsonArray contacts = doc["contacts"].as<JsonArray>();
-            for (JsonArray::iterator it = contacts.begin(); it != contacts.end(); ++it) {
-              if ((*it).as<std::string>() == target) {
-                contacts.remove(it);
-                removed = true;
-                break;
-              }
-            }
-          }
-
-          if (!removed) return;
-
-          std::ofstream file1("/data/contacts.json", std::ios::trunc);
-          serializeJson(doc, file1);
-          file1.close();
+          if (lemonade::chat().find_contact(target) == nullptr) return;
+          lemonade::chat().remove_contact(target);
+          lemonade::chat().save_contacts();
 
           if (id(current_contact_uid) == target) {
             id(contacts_close_chat)->execute();
@@ -626,38 +475,10 @@ script:
       - lambda: |
           std::string target = contact;
           if (target.empty()) return;
-
-          std::ifstream file("/data/contacts.json");
-          std::string config_json;
-          if (file.is_open()) {
-            std::string line;
-            while (std::getline(file, line)) {
-              config_json += line + "\n";
-            }
-            file.close();
-          }
-
-          JsonDocument doc;
-          if (!config_json.empty()) {
-            DeserializationError error = deserializeJson(doc, config_json);
-            if (error) {
-              ESP_LOGW("Chat", "Failed to parse contacts.json: %s", error.c_str());
-              return;
-            }
-          }
-
-          JsonObject contacts = doc["contacts"].as<JsonObject>();
-          if (contacts.isNull()) return;
-          if (contacts[target.c_str()].isNull()) return;
-
-          bool favorite = contacts[target.c_str()]["favorite"] | false;
-          contacts[target.c_str()]["favorite"] = !favorite;
-
-          std::string output;
-          serializeJson(doc, output);
-          std::ofstream file1("/data/contacts.json");
-          file1 << output;
-          file1.close();
+          auto *entry = lemonade::chat().find_contact(target);
+          if (entry == nullptr) return;
+          entry->favorite = !entry->favorite;
+          lemonade::chat().save_contacts();
 
           id(contacts_refresh_list)->execute();
 
@@ -716,7 +537,10 @@ script:
           lv_obj_move_foreground(id(tabview_message));
           lv_tabview_set_act(tabview_message, 0, LV_ANIM_OFF);
           id(current_contact_uid).clear();
+          lemonade::chat().close_private();
           id(keyboard_message_hide)->execute();
+          // 聊天期间联系人列表是跳过的，回到列表时补一次
+          id(contacts_refresh_list)->execute();
           id(message_update_unread_indicators)->execute();
 
   - id: message_open_action_menu
@@ -814,57 +638,21 @@ script:
       - lambda: |
           std::string name = contact;
           if (name.empty()) return;
-          std::ifstream file("/data/contacts.json");
-          std::string config_json;
-          if (file.is_open()) {
-            std::string line;
-            while (std::getline(file, line)) config_json += line + "";
-            file.close();
-          }
 
-          JsonDocument doc;
-          if (!config_json.empty()) {
-            DeserializationError error = deserializeJson(doc, config_json);
-            if (error) {
-              ESP_LOGW("Chat", "Failed to parse contacts.json: %s", error.c_str());
-              doc.clear();
-            }
-          }
+          // 只改内存模型；落盘由聊天组件去抖完成
+          lemonade::Contact &entry = lemonade::chat().touch_contact(name);
+          if (count_unread && entry.unread < 255) entry.unread++;
+          entry.last_message = content;
+          entry.last_time = time;
+          entry.last_from = name;
+          lemonade::chat().mark_contacts_dirty();
 
-          if (doc["contacts"].is<JsonArray>()) {
-            std::vector<std::string> names;
-            for (JsonVariant item : doc["contacts"].as<JsonArray>()) {
-              std::string n = item.as<std::string>();
-              if (!n.empty()) names.push_back(n);
-            }
-            doc.clear();
-            JsonObject contacts_obj = doc["contacts"].to<JsonObject>();
-            for (auto &n : names) {
-              contacts_obj[n.c_str()]["favorite"] = false;
-              contacts_obj[n.c_str()]["unread"] = 0;
-            }
-          }
-
-          JsonObject contacts = doc["contacts"].as<JsonObject>();
-          if (contacts.isNull()) {
-            contacts = doc["contacts"].to<JsonObject>();
-          }
-          if (contacts[name.c_str()].isNull()) {
-            contacts[name.c_str()]["favorite"] = false;
-            contacts[name.c_str()]["unread"] = 0;
-          }
-          uint8_t unread = contacts[name.c_str()]["unread"] | 0;
-          if (count_unread && unread < 255) unread++;
-          contacts[name.c_str()]["unread"] = unread;
-          contacts[name.c_str()]["last_message"] = content;
-          contacts[name.c_str()]["last_time"] = time;
-          contacts[name.c_str()]["last_from"] = name;
-
-          std::ofstream file1("/data/contacts.json", std::ios::trunc);
-          serializeJson(doc, file1);
-          file1.close();
-
-          id(contacts_refresh_list)->execute();
+          // 联系人列表只有真的显示在屏幕上时才重建：以前每来一条消息都把整张表删了重建，
+          // 哪怕你正在别的页面。切回"联系人"tab 时会由 tab 回调重建一次。
+          const bool list_visible = id(page_message).is_showing() &&
+                                    lv_obj_has_flag(id(obj_message_private_container), LV_OBJ_FLAG_HIDDEN) &&
+                                    lv_tabview_get_tab_act(tabview_message) == 0;
+          if (list_visible) id(contacts_refresh_list)->execute();
           id(message_update_unread_indicators)->execute();
           id(message_refresh_alert_indicator)->execute();
 
@@ -876,37 +664,10 @@ script:
       - lambda: |
           std::string name = contact;
           if (name.empty()) return;
-          std::ifstream file("/data/contacts.json");
-          std::string config_json;
-          if (file.is_open()) {
-            std::string line;
-            while (std::getline(file, line)) config_json += line + "";
-            file.close();
-          }
-
-          JsonDocument doc;
-          if (!config_json.empty()) {
-            DeserializationError error = deserializeJson(doc, config_json);
-            if (error) {
-              ESP_LOGW("Chat", "Failed to parse contacts.json: %s", error.c_str());
-              return;
-            }
-          }
-
-          bool changed = false;
-          JsonObject contacts = doc["contacts"].as<JsonObject>();
-          if (!contacts.isNull() && !contacts[name.c_str()].isNull()) {
-            uint8_t unread = contacts[name.c_str()]["unread"] | 0;
-            if (unread != 0) {
-              contacts[name.c_str()]["unread"] = 0;
-              changed = true;
-            }
-          }
-
-          if (changed) {
-            std::ofstream file1("/data/contacts.json", std::ios::trunc);
-            serializeJson(doc, file1);
-            file1.close();
+          auto *entry = lemonade::chat().find_contact(name);
+          if (entry != nullptr && entry->unread != 0) {
+            entry->unread = 0;
+            lemonade::chat().mark_contacts_dirty();
           }
 
           id(contacts_refresh_list)->execute();
@@ -1430,35 +1191,11 @@ script:
     mode: queued
     then:
       - lambda: |
-          bool any_private = false;
           bool global_dnd = id(message_dnd_switch).state;
           bool channel_dnd = id(message_channel_dnd_switch).state;
           bool only_favorite = id(message_only_favorite_switch).state;
 
-          std::ifstream file("/data/contacts.json");
-          std::string config_json;
-          if (file.is_open()) {
-            std::string line;
-            while (std::getline(file, line)) config_json += line + "";
-            file.close();
-          }
-          if (!config_json.empty()) {
-            JsonDocument doc;
-            DeserializationError error = deserializeJson(doc, config_json);
-            if (!error) {
-              JsonObject contacts = doc["contacts"].as<JsonObject>();
-              if (!contacts.isNull()) {
-                for (JsonPair kv : contacts) {
-                  bool favorite = kv.value()["favorite"] | false;
-                  uint8_t unread = kv.value()["unread"] | 0;
-                  bool show_contact_unread = unread > 0 && !global_dnd && (!only_favorite || favorite);
-                  if (show_contact_unread) {
-                    any_private = true;
-                  }
-                }
-              }
-            }
-          }
+          bool any_private = !global_dnd && lemonade::chat().any_unread(only_favorite);
 
           if (any_private) {
             lv_obj_set_hidden(id(dot_tab_contacts), false);
@@ -1476,25 +1213,17 @@ script:
   - id: chat_storage_init
     then:
       - lambda: |
-          struct stat st;
-          if (stat("/data/chat_private.json", &st) != 0) {
-            std::ofstream f1("/data/chat_private.json");
-            f1 << "{\"contacts\":{}}";
-            f1.close();
-          }
-          if (stat("/data/chat_public.json", &st) != 0) {
-            std::ofstream f2("/data/chat_public.json");
-            f2 << "{\"messages\":[]}";
-            f2.close();
-          }
+          // 把介质状态推给存储层，然后建立聊天数据（目录、旧数据迁移、载入联系人/日志）
+          struct stat sd_stat;
+          lemonade::storage().set_sd_available(id(sd)->is_card_available() && stat("/sdcard", &sd_stat) == 0);
+          lemonade::storage().set_prefer_sd(id(message_storage_sd_switch).state);
+          lemonade::chat().setup();
 
   - id: chat_public_clear_local
     mode: queued
     then:
       - lambda: |
-          std::ofstream f("/data/chat_public.json", std::ios::trunc);
-          f << "{\"messages\":[]}";
-          f.close();
+          lemonade::chat().clear_public();
 
           lv_obj_t *list = id(list_message_public);
           if (list != nullptr) {
@@ -1520,26 +1249,7 @@ script:
     mode: queued
     then:
       - lambda: |
-          std::ofstream legacy("/data/chat_private.json", std::ios::trunc);
-          legacy << "{\"contacts\":{}}";
-          legacy.close();
-
-          DIR *dir = opendir("/data");
-          if (dir != nullptr) {
-            struct dirent *ent;
-            while ((ent = readdir(dir)) != nullptr) {
-              const char *name = ent->d_name;
-              if (name == nullptr) continue;
-              std::string filename = name;
-              bool match_prefix = filename.rfind("chat_private_", 0) == 0;
-              bool match_suffix = filename.size() >= 5 && filename.substr(filename.size() - 5) == ".json";
-              if (match_prefix && match_suffix) {
-                std::string path = std::string("/data/") + filename;
-                remove(path.c_str());
-              }
-            }
-            closedir(dir);
-          }
+          lemonade::chat().clear_private();
 
           if (!id(current_contact_uid).empty()) {
             lv_obj_t *list = id(list_message_friend);
@@ -1569,60 +1279,8 @@ script:
       time: string
     then:
       - lambda: |
-          if (contact.empty()) return;
-          struct PsramAllocator : ArduinoJson::Allocator{
-            void* allocate(size_t n) { return heap_caps_malloc(n, MALLOC_CAP_SPIRAM); }
-            void deallocate(void* p) { heap_caps_free(p); }
-            void* reallocate(void* p, size_t n) { return heap_caps_realloc(p, n, MALLOC_CAP_SPIRAM); }
-          } psram_allocator;
-          // 1. 路径生成优化：直接引用参数，不创建新的 string name = contact
-          auto get_path = [&]() -> std::string {
-            uint32_t h = 2166136261u;
-            for (unsigned char c : contact) { // 直接遍历参数
-              h ^= c;
-              h *= 16777619u;
-            }
-            char buf[64];
-            snprintf(buf, sizeof(buf), "/data/chat_private_%08X.json", (unsigned)h);
-            return std::string(buf);
-          };
-
-          std::string path = get_path();
-          JsonDocument doc(&psram_allocator);
-
-          // 3. 文件读取优化：【最关键改动】
-          // 删除了原来的 while(getline) 和 json_str += line
-          // 直接从文件流解析，节省了存放整个 JSON 字符串的 RAM 空间
-          std::ifstream is(path);
-          if (is.is_open()) {
-              deserializeJson(doc, is); // 直接对接流，无中间拷贝
-              is.close();
-          }
-
-          // 4. JSON 操作
-          JsonArray arr = doc["messages"].as<JsonArray>();
-          if (arr.isNull()) {
-              arr = doc["messages"].to<JsonArray>();
-          }
-
-          // 5. 写入数据：直接赋值，ArduinoJson 会处理内部存储
-          JsonObject item = arr.add<JsonObject>();
-          item["time"] = time;
-          item["from"] = from;
-          item["content"] = content;
-
-          // 6. 长度控制
-          while (arr.size() > 200) {
-              arr.remove(0);
-          }
-
-          // 7. 文件保存优化
-          // 使用 std::ios::trunc 覆盖写入，直接序列化到文件流
-          std::ofstream os(path, std::ios::trunc);
-          if (os.is_open()) {
-              serializeJson(doc, os); // 直接写磁盘，不产生临时大字符串
-              os.close();
-          }
+          // 只写进 RAM ring；落盘由 LemonadeOS 组件在主循环里去抖完成
+          lemonade::chat().append_private(contact, from, content, time);
 
   - id: chat_public_append
     mode: queued
@@ -1632,50 +1290,7 @@ script:
       time: string
     then:
       - lambda: |
-          const char* path = "/data/chat_public.json";
-          struct PsramAllocator : ArduinoJson::Allocator{
-            void* allocate(size_t n) { return heap_caps_malloc(n, MALLOC_CAP_SPIRAM); }
-            void deallocate(void* p) { heap_caps_free(p); }
-            void* reallocate(void* p, size_t n) { return heap_caps_realloc(p, n, MALLOC_CAP_SPIRAM); }
-          } psram_allocator;
-          // 1. 自动管理 JsonDocument 内存
-          // 对于 100 条记录，建议预设 8KB - 16KB 左右
-          JsonDocument doc(&psram_allocator);
-
-          // 2. 直接从文件流解析 (不再使用 json_str += line)
-          // 这种方式直接读取 Flash/SD 卡数据进入 JSON 树，省去中间字符串副本
-          {
-              std::ifstream file(path);
-              if (file.is_open()) {
-                  deserializeJson(doc, file);
-                  file.close();
-              }
-          }
-
-          // 3. 结构化处理
-          JsonArray arr = doc["messages"].as<JsonArray>();
-          if (arr.isNull()) {
-              arr = doc["messages"].to<JsonArray>();
-          }
-
-          // 4. 添加新消息
-          JsonObject item = arr.add<JsonObject>();
-          item["time"] = time;
-          item["from"] = from;
-          item["content"] = content;
-
-          // 5. 队列修剪：公共频道消息多，严格控制 200 条
-          while (arr.size() > 200) {
-              arr.remove(0);
-          }
-
-          // 6. 直接序列化到文件流
-          // 使用 std::ios::trunc 确保覆盖旧文件
-          std::ofstream file1(path, std::ios::trunc);
-          if (file1.is_open()) {
-              serializeJson(doc, file1);
-              file1.close();
-          }
+          lemonade::chat().append_public(from, content, time);
 
   - id: chat_private_load
     mode: queued
@@ -1683,72 +1298,15 @@ script:
       contact: string
     then:
       - lambda: |
-          struct PsramAllocator : ArduinoJson::Allocator {
-            void* allocate(size_t n) override { return heap_caps_malloc(n, MALLOC_CAP_SPIRAM); }
-            void deallocate(void* p) override { heap_caps_free(p); }
-            void* reallocate(void* p, size_t n) override { return heap_caps_realloc(p, n, MALLOC_CAP_SPIRAM); }
-          } psram_alloc;
-
           if (contact.empty()) return;
           lv_obj_t *list = id(list_message_friend);
           if (!list) return;
 
-          auto get_path = [](const std::string &n) {
-            uint32_t h = 2166136261u;
-            for (uint8_t c : n) { h = (h ^ c) * 16777619u; }
-            char buf[48];
-            snprintf(buf, sizeof(buf), "/data/chat_private_%08X.json", h);
-            return std::string(buf);
-          };
+          // 数据来自聊天组件的 RAM ring：不再读整份 JSON，也不再有回写
+          lemonade::chat().open_private(contact);
+          const lemonade::JsonlLog &log = lemonade::chat().private_log();
 
-          auto format_time = [](
-              const std::string &time_str,
-              const std::string &today_str,
-              const std::string &current_year) -> std::string {
-            if (time_str.size() < 16) return time_str;
-            if (time_str.rfind(today_str, 0) == 0) return time_str.substr(11, 5);
-            if (time_str.rfind(current_year, 0) == 0) return time_str.substr(5, 11);
-            return time_str.substr(0, 16);
-          };
-
-          std::string path = get_path(contact);
-          JsonDocument doc(&psram_alloc);
-          bool modified = false;
-
-          std::ifstream file(path);
-          if (file.is_open()) {
-            DeserializationError err = deserializeJson(doc, file);
-            file.close();
-            if (err) doc.clear();
-          }
-
-          JsonArray arr = doc["messages"].as<JsonArray>();
-          if (arr.isNull()) {
-            std::ifstream legacy_file("/data/chat_private.json");
-            if (legacy_file.is_open()) {
-              JsonDocument legacy_doc(&psram_alloc);
-              if (!deserializeJson(legacy_doc, legacy_file)) {
-                JsonArray old_arr = legacy_doc["contacts"][contact.c_str()];
-                if (!old_arr.isNull()) {
-                  doc.clear();
-                  arr = doc["messages"].to<JsonArray>();
-                  for (JsonVariant v : old_arr) arr.add(v);
-                  modified = true;
-                }
-              }
-              legacy_file.close();
-            }
-          }
-          if (arr.isNull()) {
-            arr = doc["messages"].to<JsonArray>();
-          }
-
-          while (arr.size() > 200) {
-            arr.remove(0);
-            modified = true;
-          }
-
-          id(chat_private_total_messages) = arr.size();
+          id(chat_private_total_messages) = log.size();
           if (id(chat_private_render_limit) == 0) id(chat_private_render_limit) = 25;
           if (id(chat_private_render_limit) > id(chat_private_total_messages)) {
             id(chat_private_render_limit) = id(chat_private_total_messages);
@@ -1770,7 +1328,7 @@ script:
           std::string today_str = now.strftime("%Y-%m-%d");
           std::string current_year = now.strftime("%Y");
 
-          size_t total = arr.size();
+          const size_t total = log.size();
           if (total == 0) {
             lv_obj_t * empty = lv_label_create(list);
             lv_obj_set_width(empty, lv_pct(100));
@@ -1814,14 +1372,13 @@ script:
           size_t render_limit = id(chat_private_render_limit);
           size_t start_index = end_index > render_limit ? end_index - render_limit : 0;
           lv_obj_t * last_row = nullptr;
-          size_t index = 0;
-          for (JsonObject item : arr) {
-            if (index >= end_index) break;
-            if (index++ < start_index) continue;
+          for (size_t index = start_index; index < end_index; index++) {
+            const lemonade::ChatRecord *rec = log.at(index);
+            if (rec == nullptr) break;
 
-            std::string time_s = item["time"] | "";
-            std::string from_s = item["from"] | "";
-            std::string content_s = item["content"] | "";
+            std::string time_s = rec->time;
+            std::string from_s = rec->from;
+            std::string content_s = rec->content;
             if (content_s.empty() && from_s.empty()) continue;
 
             std::string msg_date = time_s.size() >= 10 ? time_s.substr(0, 10) : "";
@@ -1953,13 +1510,6 @@ script:
             lv_obj_set_style_pad_ver(more, 4, 0);
           }
 
-          if (modified) {
-            std::ofstream out(path, std::ios::trunc);
-            if (out.is_open()) {
-              serializeJson(doc, out);
-              out.close();
-            }
-          }
 
           lv_obj_update_layout(list);
           int32_t new_content_height =
@@ -1983,46 +1533,13 @@ script:
     mode: queued
     then:
       - lambda: |
-          struct PsramAllocator : ArduinoJson::Allocator{
-            void* allocate(size_t n) { return heap_caps_malloc(n, MALLOC_CAP_SPIRAM); }
-            void deallocate(void* p) { heap_caps_free(p); }
-            void* reallocate(void* p, size_t n) { return heap_caps_realloc(p, n, MALLOC_CAP_SPIRAM); }
-          } psram_allocator;
           lv_obj_t * list = id(list_message_public);
           if (list == nullptr) return;
-          JsonDocument doc(&psram_allocator);
-          bool modified = false;
 
-          std::ifstream file("/data/chat_public.json");
-          if (file.is_open()) {
-            DeserializationError error = deserializeJson(doc, file);
-            file.close();
-            if (error) {
-              ESP_LOGW("Chat", "Failed to parse chat_public.json: %s", error.c_str());
-              doc.clear();
-            }
-          }
+          // 数据来自聊天组件的 RAM ring（开机载入一次，之后只追加）
+          const lemonade::JsonlLog &log = lemonade::chat().public_log();
 
-          JsonArray arr = doc["messages"].as<JsonArray>();
-          if (arr.isNull()) {
-            arr = doc["messages"].to<JsonArray>();
-          }
-          while (arr.size() > 200) {
-            arr.remove(0);
-            modified = true;
-          }
-
-          auto format_time = [](
-              const std::string &time_str,
-              const std::string &today_str,
-              const std::string &current_year) -> std::string {
-            if (time_str.size() < 16) return time_str;
-            if (time_str.rfind(today_str, 0) == 0) return time_str.substr(11, 5);
-            if (time_str.rfind(current_year, 0) == 0) return time_str.substr(5, 11);
-            return time_str.substr(0, 16);
-          };
-
-          id(chat_public_total_messages) = arr.size();
+          id(chat_public_total_messages) = log.size();
           if (id(chat_public_render_limit) == 0) id(chat_public_render_limit) = 25;
           if (id(chat_public_render_limit) > id(chat_public_total_messages)) {
             id(chat_public_render_limit) = id(chat_public_total_messages);
@@ -2044,7 +1561,7 @@ script:
           std::string today_str = now.strftime("%Y-%m-%d");
           std::string current_year = now.strftime("%Y");
 
-          size_t total = arr.size();
+          const size_t total = log.size();
           if (total == 0) {
             lv_obj_t * empty = lv_label_create(list);
             lv_obj_set_width(empty, lv_pct(100));
@@ -2086,14 +1603,13 @@ script:
           size_t render_limit = id(chat_public_render_limit);
           size_t start_index = end_index > render_limit ? end_index - render_limit : 0;
           lv_obj_t * last_row = nullptr;
-          size_t index = 0;
-          for (JsonObject item : arr) {
-            if (index >= end_index) break;
-            if (index++ < start_index) continue;
+          for (size_t index = start_index; index < end_index; index++) {
+            const lemonade::ChatRecord *rec = log.at(index);
+            if (rec == nullptr) break;
 
-            std::string time_s = item["time"] | "";
-            std::string from_s = item["from"] | "";
-            std::string content_s = item["content"] | "";
+            std::string time_s = rec->time;
+            std::string from_s = rec->from;
+            std::string content_s = rec->content;
             if (time_s.empty() && from_s.empty() && content_s.empty()) continue;
 
             std::string msg_date = time_s.size() >= 10 ? time_s.substr(0, 10) : "";
@@ -2237,13 +1753,6 @@ script:
             lv_obj_set_style_pad_ver(more, 4, 0);
           }
 
-          if (modified) {
-            std::ofstream out("/data/chat_public.json", std::ios::trunc);
-            if (out.is_open()) {
-              serializeJson(doc, out);
-              out.close();
-            }
-          }
 
           lv_obj_update_layout(list);
           int32_t new_content_height =

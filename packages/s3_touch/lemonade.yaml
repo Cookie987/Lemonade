@@ -1,3 +1,24 @@
+# LemonadeOS 服务层组件（存储介质、聊天数据、运行时图片、桌面模型）。
+# 实现与边界说明见 components/lemonade/lemonade.h。
+lemonade:
+  storage:
+    # 有卡就把数据写到 SD 卡：flash 写会关 cache，连带把 LVGL 的 PSRAM 绘制一起冻住
+    prefer_sd: true
+    sd_root: /sdcard/var
+    internal_root: /data
+  media:
+    # 应用图标（PNG）缓存预算，超出后图标回落成 LVGL 文件源
+    # 单个 96x96 图标约 27KB（RGB565+alpha），768KB 够 20 多个应用
+    image_cache_bytes: 786432
+  home:
+    app_dir: /sdcard/opt
+    grid_cols: 3
+    max_icons: 32
+    grid_first_x: -96
+    grid_dx: 96
+    grid_first_y: -45
+    grid_dy: 90
+
 esphome:
   name: "${lemonade_device_name}"
   friendly_name: ${lemonade_device_friendly_name}
@@ -17,10 +38,6 @@ esphome:
       - JPEGDEC@https://github.com/bitbank2/JPEGDEC
       - pngle@1.1.0
   includes:
-    - packages/s3_touch/background_runtime_image.h
-    - packages/s3_touch/background_runtime_image.cpp
-    - packages/s3_touch/runtime_icon_image.h
-    - packages/s3_touch/runtime_icon_image.cpp
     - <esp_littlefs.h>
     - <mbedtls/base64.h>
     - <fstream>

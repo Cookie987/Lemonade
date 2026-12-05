@@ -399,6 +399,32 @@ lvgl:
                       align: TOP_MID
                       y: 240
                       width: 304
+                      height: 68
+                      styles: [setting_card]
+                      widgets:
+                        - label:
+                            text: "聊天数据存 SD 卡"
+                            x: 12
+                            y: 8
+                            styles: [setting_title]
+                        - label:
+                            text: "有卡时写入 /sdcard/var，无卡自动回落内部存储"
+                            x: 12
+                            y: 28
+                            width: 218
+                            styles: [setting_hint]
+                        - switch:
+                            id: switch_message_storage_sd
+                            x: 246
+                            y: 18
+                            styles: [setting_switch]
+                            on_change:
+                              then:
+                                - script.execute: message_settings_refresh
+                  - obj:
+                      align: TOP_MID
+                      y: 320
+                      width: 304
                       height: 96
                       styles: [setting_card]
                       widgets:
@@ -447,6 +473,7 @@ lvgl:
                             on_click:
                               then:
                                 - lvgl.widget.show: msgbox_clear_private_history
+
         - obj:
             id: dot_tab_contacts
             width: 8
