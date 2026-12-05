@@ -319,7 +319,7 @@ script:
                       lv_obj_set_style_bg_opa(bars[i], LV_OPA_COVER, 0);
                       lv_obj_set_style_border_width(bars[i], 0, 0);
                       lv_obj_set_style_radius(bars[i], 2, 0);
-                      lv_obj_clear_flag(bars[i], LV_OBJ_FLAG_SCROLLABLE);
+                      lv_obj_set_scrollable(bars[i], false);
                     }
                   }
                   float vals[24];

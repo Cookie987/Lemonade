@@ -47,8 +47,8 @@ lvgl:
             lv_obj_t *btns = lv_tabview_get_tab_btns(tabview_weather);
             if (btns != nullptr) {
               lv_obj_set_parent(id(obj_weather_tab_indicator), btns);
-              lv_obj_add_flag(id(obj_weather_tab_indicator), LV_OBJ_FLAG_IGNORE_LAYOUT);
-              lv_obj_add_flag(id(obj_weather_tab_indicator), LV_OBJ_FLAG_FLOATING);
+              lv_obj_set_ignore_layout(id(obj_weather_tab_indicator), true);
+              lv_obj_set_floating(id(obj_weather_tab_indicator), true);
               lv_coord_t tw = lv_obj_get_width(btns) / 3;
               uint16_t act = lv_tabview_get_tab_act(tabview_weather);
               lv_obj_align(id(obj_weather_tab_indicator), LV_ALIGN_TOP_LEFT, tw * act + tw / 2 - 16, 30);

@@ -1235,7 +1235,7 @@ script:
                 }
 
                 lv_obj_t *page = lv_obj_create(NULL);
-                lv_obj_clear_flag(page, LV_OBJ_FLAG_SCROLLABLE);
+                lv_obj_set_scrollable(page, false);
                 lv_obj_set_size(page, 320, 240);
                 lv_obj_set_style_bg_color(page, lv_color_hex(0xffffff), 0);
                 lv_obj_set_user_data(page, (void *) icon_page_ids[idx].c_str());
@@ -1265,7 +1265,7 @@ script:
               if (st == nullptr) return;
               for (size_t i = 0; i < st->icon_count; i++) {
                 if (st->icons[i].obj == nullptr) continue;
-                lv_obj_add_flag(st->icons[i].obj, LV_OBJ_FLAG_CLICKABLE);
+                lv_obj_set_clickable(st->icons[i].obj, true);
                 const std::string app_id = st->icons[i].id != nullptr ? st->icons[i].id : "";
                 int16_t off_x = 0;
                 int16_t off_y = 0;
@@ -1297,7 +1297,7 @@ script:
                 st->suppress_click = true;
                 id(app_edit_mode) = true;
                 if (st->tileview) {
-                  lv_obj_clear_flag(st->tileview, LV_OBJ_FLAG_SCROLLABLE);
+                  lv_obj_set_scrollable(st->tileview, false);
                 }
                 Helper::start_all_wiggle(st);
                 lv_obj_set_hidden(id(btn_edit_done), false);
@@ -1379,7 +1379,7 @@ script:
                       st->drag_offset_y = (int16_t) (p.y - a.y1);
                       lv_obj_t *parent = lv_obj_get_parent(obj);
                       if (parent) {
-                        lv_obj_clear_flag(parent, LV_OBJ_FLAG_SCROLLABLE);
+                        lv_obj_set_scrollable(parent, false);
                       }
                       lv_obj_move_foreground(obj);
                 }
@@ -1434,7 +1434,7 @@ script:
                 st->dragging = nullptr;
                 lv_obj_t *parent = lv_obj_get_parent(obj);
                 if (parent) {
-                  lv_obj_add_flag(parent, LV_OBJ_FLAG_SCROLLABLE);
+                  lv_obj_set_scrollable(parent, true);
                 }
                 lemonade::home().save_layout();
                 if (st->edit_mode) {
@@ -1463,7 +1463,7 @@ script:
                 st->suppress_click = true;
                 id(app_edit_mode) = false;
                 if (st->tileview) {
-                  lv_obj_add_flag(st->tileview, LV_OBJ_FLAG_SCROLLABLE);
+                  lv_obj_set_scrollable(st->tileview, true);
                 }
                 Helper::stop_all_wiggle(st);
                 Helper::snap_all(st);
@@ -1492,7 +1492,7 @@ script:
                   st->suppress_click = true;
                   id(app_edit_mode) = false;
                   if (st->tileview) {
-                    lv_obj_add_flag(st->tileview, LV_OBJ_FLAG_SCROLLABLE);
+                    lv_obj_set_scrollable(st->tileview, true);
                   }
                   Helper::stop_all_wiggle(st);
                   lv_obj_set_hidden(id(btn_edit_done), true);

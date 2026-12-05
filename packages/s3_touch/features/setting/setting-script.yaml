@@ -91,11 +91,11 @@ script:
           auto lock_row = [](lv_obj_t *row, lv_obj_t *sw, bool locked) {
             if (locked) {
               lv_obj_add_state(sw, LV_STATE_DISABLED);
-              lv_obj_remove_flag(sw, LV_OBJ_FLAG_CLICKABLE);
+              lv_obj_set_clickable(sw, false);
               lv_obj_set_style_opa(row, LV_OPA_50, 0);
             } else {
               lv_obj_clear_state(sw, LV_STATE_DISABLED);
-              lv_obj_add_flag(sw, LV_OBJ_FLAG_CLICKABLE);
+              lv_obj_set_clickable(sw, true);
               lv_obj_set_style_opa(row, LV_OPA_COVER, 0);
             }
           };
@@ -1052,7 +1052,7 @@ script:
               lv_obj_set_style_pad_all(row, 0, 0);
               lv_obj_set_style_bg_color(row, lv_color_white(), 0);
               lv_obj_set_style_bg_opa(row, LV_OPA_COVER, 0);
-              lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+              lv_obj_set_scrollable(row, false);
               if (i > 0) {
                 lv_obj_set_style_border_side(row, LV_BORDER_SIDE_TOP, 0);
                 lv_obj_set_style_border_width(row, 1, 0);
@@ -1088,7 +1088,7 @@ script:
                 lv_obj_set_style_bg_opa(stop_btn, LV_OPA_COVER, 0);
                 lv_obj_set_style_border_width(stop_btn, 0, 0);
                 lv_obj_set_style_shadow_width(stop_btn, 0, 0);
-                lv_obj_clear_flag(stop_btn, LV_OBJ_FLAG_SCROLLABLE);
+                lv_obj_set_scrollable(stop_btn, false);
                 lv_obj_t *stop_label = lv_label_create(stop_btn);
                 lv_label_set_text(stop_label, "停止");
                 lv_obj_set_style_text_color(stop_label, lv_color_hex(0xe5484d), 0);
@@ -1162,9 +1162,6 @@ script:
               DeserializationError merr = deserializeJson(doc, mfile);
               mfile.close();
               if (merr) continue;
-              // lib 包没有独立入口，不进应用管理列表
-              const char *type = doc["type"] | "app";
-              if (strcmp(type, "app") != 0) continue;
 
               const char *disp = doc["name"] | name;
               std::string version = doc["version"] | "";
@@ -1205,7 +1202,7 @@ script:
             lv_obj_set_style_pad_all(row, 0, 0);
             lv_obj_set_style_bg_color(row, lv_color_white(), 0);
             lv_obj_set_style_bg_opa(row, LV_OPA_COVER, 0);
-            lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+            lv_obj_set_scrollable(row, false);
             if (i > 0) {
               lv_obj_set_style_border_side(row, LV_BORDER_SIDE_TOP, 0);
               lv_obj_set_style_border_width(row, 1, 0);
@@ -1239,7 +1236,7 @@ script:
               lv_obj_set_style_border_width(btn, 0, 0);
               lv_obj_set_style_shadow_width(btn, 0, 0);
               lv_obj_set_style_pad_all(btn, 0, 0);
-              lv_obj_clear_flag(btn, LV_OBJ_FLAG_SCROLLABLE);
+              lv_obj_set_scrollable(btn, false);
               lv_obj_t *blbl = lv_label_create(btn);
               lv_label_set_text(blbl, labels[a]);
               lv_obj_set_style_text_color(blbl, danger ? lv_color_hex(0xe5484d) : lv_color_hex(0x565b63), 0);

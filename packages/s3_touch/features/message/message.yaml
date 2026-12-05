@@ -13,7 +13,7 @@ esphome:
             lv_obj_t * list = id(obj_message_candidate_list);
             lv_keyboard_set_candidate_list(kb, list);
             lv_obj_set_style_bg_opa(list, LV_OPA_TRANSP, 0);
-            lv_obj_clear_flag(list, LV_OBJ_FLAG_CLICKABLE);
+            lv_obj_set_clickable(list, false);
     - priority: -10
       then:
         - lambda: |
@@ -202,7 +202,7 @@ script:
     mode: restart
     then:
       - lambda: |
-          bool chat_open = !lv_obj_has_flag(id(obj_message_private_container), LV_OBJ_FLAG_HIDDEN);
+          bool chat_open = !lv_obj_is_hidden(id(obj_message_private_container));
           if (chat_open) {
             std::string active_contact = id(current_contact_uid);
             if (!active_contact.empty()) {
@@ -312,8 +312,8 @@ script:
               lv_obj_set_style_radius(row, 12, 0);
               lv_obj_set_style_pad_all(row, 0, 0);
               lv_obj_set_style_shadow_width(row, 0, 0);
-              lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
-              lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
+              lv_obj_set_scrollable(row, false);
+              lv_obj_set_clickable(row, true);
 
               lv_obj_t *avatar = lv_obj_create(row);
               lv_obj_set_size(avatar, 34, 34);
@@ -325,7 +325,7 @@ script:
               lv_obj_set_style_bg_opa(avatar, LV_OPA_COVER, 0);
               lv_obj_set_style_border_width(avatar, 0, 0);
               lv_obj_set_style_pad_all(avatar, 0, 0);
-              lv_obj_clear_flag(avatar, LV_OBJ_FLAG_SCROLLABLE);
+              lv_obj_set_scrollable(avatar, false);
               lv_obj_t *initial = lv_label_create(avatar);
               lv_label_set_text(initial, first_utf8(contact).c_str());
               lv_obj_set_style_text_font(initial, chinese_font14, 0);
@@ -378,7 +378,7 @@ script:
                 lv_obj_set_style_bg_opa(badge, LV_OPA_COVER, 0);
                 lv_obj_set_style_border_width(badge, 0, 0);
                 lv_obj_set_style_pad_all(badge, 0, 0);
-                lv_obj_clear_flag(badge, LV_OBJ_FLAG_SCROLLABLE);
+                lv_obj_set_scrollable(badge, false);
                 lv_obj_align(badge, LV_ALIGN_TOP_RIGHT, -10, 26);
                 lv_obj_t *badge_label = lv_label_create(badge);
                 lv_label_set_text(badge_label, std::to_string(unread > 99 ? 99 : unread).c_str());
@@ -406,7 +406,7 @@ script:
                 const char *txt = lv_label_get_text(name_obj);
                 if (txt == nullptr || txt[0] == '\0') return;
                 std::string name = txt;
-                bool favorite = star_obj != nullptr && !lv_obj_has_flag(star_obj, LV_OBJ_FLAG_HIDDEN);
+                bool favorite = star_obj != nullptr && !lv_obj_is_hidden(star_obj);
                 id(pending_action_contact) = name;
                 lv_label_set_text(id(lbl_contact_action_favorite), favorite ? "取消关心" : "特别关心");
                 lv_obj_set_style_bg_color(id(btn_contact_action_favorite),
@@ -454,7 +454,7 @@ script:
       - lambda: |
           std::string target = contact;
           if (target.empty()) return;
-          if (target == "cookie987" && id(uid) == "srr321" || target == "srr321" && id(uid) == "cookie987") {
+          if ((target == "cookie987" && id(uid) == "srr321") || (target == "srr321" && id(uid) == "cookie987")) {
             id(show_notification)->execute("你~删~不~掉~我~哦~~ :)", "", 2000);
             return;
           }
@@ -569,7 +569,7 @@ script:
           }
 
           lv_obj_t * textarea = nullptr;
-          bool private_chat_open = !lv_obj_has_flag(id(obj_message_private_container), LV_OBJ_FLAG_HIDDEN);
+          bool private_chat_open = !lv_obj_is_hidden(id(obj_message_private_container));
           if (private_chat_open) {
             textarea = textarea_message_friend_input;
           } else if (lv_tabview_get_tab_act(tabview_message) == 1) {
@@ -604,7 +604,7 @@ script:
           }
 
           lv_obj_t * textarea = nullptr;
-          bool private_chat_open = !lv_obj_has_flag(id(obj_message_private_container), LV_OBJ_FLAG_HIDDEN);
+          bool private_chat_open = !lv_obj_is_hidden(id(obj_message_private_container));
           if (private_chat_open) {
             textarea = id(textarea_message_friend_input);
           } else if (lv_tabview_get_tab_act(tabview_message) == 1) {
@@ -650,7 +650,7 @@ script:
           // 联系人列表只有真的显示在屏幕上时才重建：以前每来一条消息都把整张表删了重建，
           // 哪怕你正在别的页面。切回"联系人"tab 时会由 tab 回调重建一次。
           const bool list_visible = id(page_message).is_showing() &&
-                                    lv_obj_has_flag(id(obj_message_private_container), LV_OBJ_FLAG_HIDDEN) &&
+                                    lv_obj_is_hidden(id(obj_message_private_container)) &&
                                     lv_tabview_get_tab_act(tabview_message) == 0;
           if (list_visible) id(contacts_refresh_list)->execute();
           id(message_update_unread_indicators)->execute();
@@ -689,10 +689,10 @@ script:
           if (tab_btns) {
             lv_obj_set_parent(id(dot_tab_contacts), tab_btns);
             lv_obj_set_parent(id(dot_tab_public), tab_btns);
-            lv_obj_add_flag(id(dot_tab_contacts), LV_OBJ_FLAG_IGNORE_LAYOUT);
-            lv_obj_add_flag(id(dot_tab_contacts), LV_OBJ_FLAG_FLOATING);
-            lv_obj_add_flag(id(dot_tab_public), LV_OBJ_FLAG_IGNORE_LAYOUT);
-            lv_obj_add_flag(id(dot_tab_public), LV_OBJ_FLAG_FLOATING);
+            lv_obj_set_ignore_layout(id(dot_tab_contacts), true);
+            lv_obj_set_floating(id(dot_tab_contacts), true);
+            lv_obj_set_ignore_layout(id(dot_tab_public), true);
+            lv_obj_set_floating(id(dot_tab_public), true);
             lv_coord_t w = lv_obj_get_width(tab_btns);
             lv_coord_t tab_w = w / 3;
             lv_obj_align(id(dot_tab_contacts), LV_ALIGN_TOP_LEFT, tab_w - 18, 6);
@@ -701,8 +701,8 @@ script:
             lv_obj_move_foreground(id(dot_tab_public));
 
             lv_obj_set_parent(id(obj_message_tab_indicator), tab_btns);
-            lv_obj_add_flag(id(obj_message_tab_indicator), LV_OBJ_FLAG_IGNORE_LAYOUT);
-            lv_obj_add_flag(id(obj_message_tab_indicator), LV_OBJ_FLAG_FLOATING);
+            lv_obj_set_ignore_layout(id(obj_message_tab_indicator), true);
+            lv_obj_set_floating(id(obj_message_tab_indicator), true);
             uint16_t act = lv_tabview_get_tab_act(tabview_message);
             lv_obj_align(id(obj_message_tab_indicator), LV_ALIGN_TOP_LEFT,
                          tab_w * act + tab_w / 2 - 16, 30);
@@ -874,7 +874,7 @@ script:
             lv_obj_set_style_pad_all(sep_row, 0, 0);
             lv_obj_set_style_shadow_width(sep_row, 0, 0);
             lv_obj_set_style_radius(sep_row, 0, 0);
-            lv_obj_clear_flag(sep_row, LV_OBJ_FLAG_SCROLLABLE);
+            lv_obj_set_scrollable(sep_row, false);
             lv_obj_t *sep = lv_label_create(sep_row);
             lv_label_set_text(sep, date_label_for(msg_date).c_str());
             lv_obj_set_style_text_font(sep, chinese_font14, 0);
@@ -910,12 +910,12 @@ script:
           lv_obj_set_style_pad_all(row, 0, 0);
           lv_obj_set_style_shadow_width(row, 0, 0);
           lv_obj_set_style_radius(row, 0, 0);
-          lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+          lv_obj_set_scrollable(row, false);
 
           lv_obj_t * bubble = lv_obj_create(row);
           lv_obj_set_width(bubble, bubble_width);
           lv_obj_set_height(bubble, LV_SIZE_CONTENT);
-          lv_obj_clear_flag(bubble, LV_OBJ_FLAG_SCROLLABLE);
+          lv_obj_set_scrollable(bubble, false);
           lv_obj_set_scrollbar_mode(bubble, LV_SCROLLBAR_MODE_OFF);
           lv_obj_set_scroll_dir(bubble, LV_DIR_NONE);
           lv_obj_set_style_radius(bubble, 12, 0);
@@ -1057,7 +1057,7 @@ script:
             lv_obj_set_style_pad_all(sep_row, 0, 0);
             lv_obj_set_style_shadow_width(sep_row, 0, 0);
             lv_obj_set_style_radius(sep_row, 0, 0);
-            lv_obj_clear_flag(sep_row, LV_OBJ_FLAG_SCROLLABLE);
+            lv_obj_set_scrollable(sep_row, false);
             lv_obj_t *sep = lv_label_create(sep_row);
             lv_label_set_text(sep, date_label_for(msg_date).c_str());
             lv_obj_set_style_text_font(sep, chinese_font14, 0);
@@ -1095,7 +1095,7 @@ script:
           lv_obj_set_style_pad_left(row, 8, 0);
           lv_obj_set_style_pad_right(row, 8, 0);
           lv_obj_set_style_pad_row(row, 2, 0);
-          lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+          lv_obj_set_scrollable(row, false);
           lv_obj_set_flex_flow(row, LV_FLEX_FLOW_COLUMN);
           lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START,
                                 is_self ? LV_FLEX_ALIGN_END : LV_FLEX_ALIGN_START,
@@ -1111,7 +1111,7 @@ script:
           lv_obj_t * bubble = lv_obj_create(row);
           lv_obj_set_width(bubble, bubble_width);
           lv_obj_set_height(bubble, LV_SIZE_CONTENT);
-          lv_obj_clear_flag(bubble, LV_OBJ_FLAG_SCROLLABLE);
+          lv_obj_set_scrollable(bubble, false);
           lv_obj_set_scrollbar_mode(bubble, LV_SCROLLBAR_MODE_OFF);
           lv_obj_set_scroll_dir(bubble, LV_DIR_NONE);
           lv_obj_set_style_radius(bubble, 12, 0);
@@ -1393,7 +1393,7 @@ script:
               lv_obj_set_style_pad_all(sep_row, 0, 0);
               lv_obj_set_style_shadow_width(sep_row, 0, 0);
               lv_obj_set_style_radius(sep_row, 0, 0);
-              lv_obj_clear_flag(sep_row, LV_OBJ_FLAG_SCROLLABLE);
+              lv_obj_set_scrollable(sep_row, false);
               lv_obj_t *sep = lv_label_create(sep_row);
               lv_label_set_text(sep, date_label_for(msg_date).c_str());
               lv_obj_set_style_text_font(sep, chinese_font14, 0);
@@ -1430,12 +1430,12 @@ script:
             lv_obj_set_style_pad_all(row, 0, 0);
             lv_obj_set_style_shadow_width(row, 0, 0);
             lv_obj_set_style_radius(row, 0, 0);
-            lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+            lv_obj_set_scrollable(row, false);
 
             lv_obj_t * bubble = lv_obj_create(row);
             lv_obj_set_width(bubble, bubble_width);
             lv_obj_set_height(bubble, LV_SIZE_CONTENT);
-            lv_obj_clear_flag(bubble, LV_OBJ_FLAG_SCROLLABLE);
+            lv_obj_set_scrollable(bubble, false);
             lv_obj_set_scrollbar_mode(bubble, LV_SCROLLBAR_MODE_OFF);
             lv_obj_set_scroll_dir(bubble, LV_DIR_NONE);
             lv_obj_set_style_radius(bubble, 12, 0);
@@ -1624,7 +1624,7 @@ script:
               lv_obj_set_style_pad_all(sep_row, 0, 0);
               lv_obj_set_style_shadow_width(sep_row, 0, 0);
               lv_obj_set_style_radius(sep_row, 0, 0);
-              lv_obj_clear_flag(sep_row, LV_OBJ_FLAG_SCROLLABLE);
+              lv_obj_set_scrollable(sep_row, false);
               lv_obj_t *sep = lv_label_create(sep_row);
               lv_label_set_text(sep, date_label_for(msg_date).c_str());
               lv_obj_set_style_text_font(sep, chinese_font14, 0);
@@ -1664,7 +1664,7 @@ script:
             lv_obj_set_style_pad_left(row, 8, 0);
             lv_obj_set_style_pad_right(row, 8, 0);
             lv_obj_set_style_pad_row(row, 2, 0);
-            lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+            lv_obj_set_scrollable(row, false);
             lv_obj_set_flex_flow(row, LV_FLEX_FLOW_COLUMN);
             lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START,
                                   is_self ? LV_FLEX_ALIGN_END : LV_FLEX_ALIGN_START,
@@ -1680,7 +1680,7 @@ script:
             lv_obj_t * bubble = lv_obj_create(row);
             lv_obj_set_width(bubble, bubble_width);
             lv_obj_set_height(bubble, LV_SIZE_CONTENT);
-            lv_obj_clear_flag(bubble, LV_OBJ_FLAG_SCROLLABLE);
+            lv_obj_set_scrollable(bubble, false);
             lv_obj_set_scrollbar_mode(bubble, LV_SCROLLBAR_MODE_OFF);
             lv_obj_set_scroll_dir(bubble, LV_DIR_NONE);
             lv_obj_set_style_radius(bubble, 12, 0);
@@ -1775,7 +1775,7 @@ script:
   - id: send_message
     then:
       - lambda: |
-          bool private_chat_open = !lv_obj_has_flag(id(obj_message_private_container), LV_OBJ_FLAG_HIDDEN);
+          bool private_chat_open = !lv_obj_is_hidden(id(obj_message_private_container));
           std::string mac = id(text_sensor_mac_address).state;
           auto t = id(ntp_time).now();
 
@@ -1841,7 +1841,7 @@ script:
               id(chat_public_append)->execute(sender, content, time_str);
               id(chat_public_append_visible)->execute(sender, content, time_str);
               bool page_show = id(page_message).is_showing();
-              bool chat_open = !lv_obj_has_flag(id(obj_message_private_container), LV_OBJ_FLAG_HIDDEN);
+              bool chat_open = !lv_obj_is_hidden(id(obj_message_private_container));
               bool on_public_tab = page_show && !chat_open && (lv_tabview_get_tab_act(tabview_message) == 1);
               bool global_dnd = id(message_dnd_switch).state;
               bool channel_dnd = id(message_channel_dnd_switch).state;

@@ -194,8 +194,8 @@ lvgl:
           on_boot:
             then:
               - lambda: |
-                  lv_obj_clear_flag(id(obj_back_gesture_arrow), LV_OBJ_FLAG_CLICKABLE);
-                  lv_obj_clear_flag(id(obj_back_gesture_arrow), LV_OBJ_FLAG_SCROLLABLE);
+                  lv_obj_set_clickable(id(obj_back_gesture_arrow), false);
+                  lv_obj_set_scrollable(id(obj_back_gesture_arrow), false);
 
 # ════════════════════════════════════════════════════════════════════
 # touchscreen 钩子（需挂到目标项目的 touchscreen 配置里）：

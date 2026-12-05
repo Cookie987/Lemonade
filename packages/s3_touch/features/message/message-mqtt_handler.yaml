@@ -47,7 +47,7 @@ script:
 
                     if (sub_type == "p2p"){
                       bool page_show = id(page_message).is_showing();
-                      bool chat_open = !lv_obj_has_flag(id(obj_message_private_container), LV_OBJ_FLAG_HIDDEN);
+                      bool chat_open = !lv_obj_is_hidden(id(obj_message_private_container));
                       std::string active_contact = id(current_contact_uid);
                       // 即使在主页也要加入显示，避免反复加载数据
                       bool is_active_contact = chat_open && !active_contact.empty() && (from_name == active_contact || (from_name == id(uid) && to_name == active_contact));

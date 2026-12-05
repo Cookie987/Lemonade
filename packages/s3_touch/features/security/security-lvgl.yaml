@@ -513,7 +513,7 @@ lvgl:
         - lambda: |
             if (!id(security_pattern_handler_bound)) {
               auto *canvas = id(canvas_security_pattern);
-              lv_obj_add_flag(canvas, LV_OBJ_FLAG_CLICKABLE);
+              lv_obj_set_clickable(canvas, true);
               lv_obj_add_event_cb(
                   canvas,
                   [](lv_event_t *e) {

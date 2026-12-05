@@ -387,7 +387,7 @@ script:
           // 那正是要修复的情形。bar_app_title 只有 statusbar_compat 会写。
           if (id(bar_app_title).empty()) return;
           if (!esphome::lua_runtime::is_active_app_page()) return;
-          if (lv_obj_has_flag(id(statusbar_root), LV_OBJ_FLAG_HIDDEN)) return;
+          if (lv_obj_is_hidden(id(statusbar_root))) return;
 
           const char *current = lv_label_get_text(id(lbl_topbar_title));
           if (current == nullptr || id(bar_app_title) != current) {
@@ -405,7 +405,7 @@ script:
             id(btn_message_add), id(btn_weather_refresh), id(btn_lua_apps_refresh),
           };
           for (lv_obj_t *obj : hide_me) {
-            if (obj != nullptr && !lv_obj_has_flag(obj, LV_OBJ_FLAG_HIDDEN)) {
+            if (obj != nullptr && !lv_obj_is_hidden(obj)) {
               lv_obj_set_hidden(obj, true);
             }
           }
@@ -507,7 +507,7 @@ script:
             return;
           }
           if (active == id(page_message)->obj) {
-            if (!lv_obj_has_flag(id(obj_message_private_container), LV_OBJ_FLAG_HIDDEN)) {
+            if (!lv_obj_is_hidden(id(obj_message_private_container))) {
               id(contacts_close_chat)->execute();
               lv_obj_t *list = id(list_message_friend);
               if (list != nullptr) {
