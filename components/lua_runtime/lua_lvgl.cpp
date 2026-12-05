@@ -76,7 +76,15 @@ static const char *LVGL_SCRIPT_DIR_KEY = "lua_lvgl.script_dir";
 static constexpr int32_t NOTIFICATION_BAR_Y_HIDE = -45;
 static constexpr int32_t NOTIFICATION_BAR_Y_SHOW = 10;
 static constexpr uint32_t LUA_NOTIFICATION_MAGIC = 0x4C55494E;
-static constexpr lv_obj_flag_t LUA_NOTIFICATION_BAR_FLAG = LV_OBJ_FLAG_USER_1;
+// 通知条标记走 LV_OBJ_FLAG_USER_1。LVGL 9.6 弃用了通用 flag API，自定义 flag 的专用入口是
+// lv_obj_set_user_flag()/lv_obj_get_user_flag()（bit 0~3 对应 USER_1~4）。
+static constexpr uint32_t LUA_NOTIFICATION_USER_FLAG_BIT = 0;
+static bool lua_obj_has_notification_flag(lv_obj_t *obj) {
+  return obj != nullptr && lv_obj_get_user_flag(obj, LUA_NOTIFICATION_USER_FLAG_BIT);
+}
+static void lua_obj_mark_notification_bar(lv_obj_t *obj) {
+  lv_obj_set_user_flag(obj, LUA_NOTIFICATION_USER_FLAG_BIT, true);
+}
 
 struct LuaEventCb;
 struct LuaTimerCb;
@@ -676,7 +684,7 @@ static void fade_out_launch_overlay(uint32_t delay_ms) {
 static void return_launch_overlay() {
   if (g_launch_overlay == nullptr || g_launch_overlay_fading) return;
   g_launch_overlay_fading = true;
-  lv_obj_clear_flag(g_launch_overlay, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_clickable(g_launch_overlay, false);
   if (g_launch_icon != nullptr) lv_anim_del(g_launch_icon, nullptr);
   lv_anim_del(g_launch_overlay, nullptr);
 
@@ -720,8 +728,8 @@ static void start_launch_overlay(lv_obj_t *icon) {
   lv_obj_set_pos(overlay, 0, 0);
   lv_obj_set_style_bg_color(overlay, lv_color_white(), 0);
   lv_obj_set_style_bg_opa(overlay, LV_OPA_TRANSP, 0);
-  lv_obj_add_flag(overlay, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_clear_flag(overlay, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_clickable(overlay, true);
+  lv_obj_set_scrollable(overlay, false);
   lv_obj_move_foreground(overlay);
   g_launch_overlay = overlay;
 
@@ -913,9 +921,15 @@ static int l_batch_end(lua_State *L) {
 
 static void set_int_field(lua_State *L, const char *name, int value);
 
+// 生成的绑定按 C API 名直呼。obj_*_flag / lv_list_* 这类通用接口在 LVGL 9.6 被整体弃用，
+// 但 Lua 侧 API 必须保持通用（任意 flag、完整 list 功能），没有逐 flag 的非弃用等价物；
+// ESPHome fork 的 lvgl 组件同样还在生成 lv_list。这里对生成的头文件局部关掉弃用告警。
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
 #define LUA_LVGL_IMPL
 #include "lua_lvgl_gen.h"
 #undef LUA_LVGL_IMPL
+#pragma GCC diagnostic pop
 
 struct LuaEventCb {
   LuaLvglContext *ctx;
@@ -1426,7 +1440,7 @@ static lv_obj_t *find_statusbar_root(lv_obj_t *top_layer) {
     lv_obj_t *child = lv_obj_get_child(top_layer, i);
     if (child == nullptr) continue;
     // 跳过 Lua 通知条（240×25，带 USER_1 标记）
-    if (lv_obj_has_flag(child, LV_OBJ_FLAG_USER_1)) continue;
+    if (lua_obj_has_notification_flag(child)) continue;
     if (lv_obj_get_width(child) == 320 && lv_obj_get_height(child) == 22) {
       return child;
     }
@@ -1436,7 +1450,7 @@ static lv_obj_t *find_statusbar_root(lv_obj_t *top_layer) {
 
 static LuaNotificationBar *get_notification_bar_data(lv_obj_t *obj) {
   if (obj == nullptr) return nullptr;
-  if (!lv_obj_has_flag(obj, LUA_NOTIFICATION_BAR_FLAG)) return nullptr;
+  if (!lua_obj_has_notification_flag(obj)) return nullptr;
   auto *data = static_cast<LuaNotificationBar *>(lv_obj_get_user_data(obj));
   if (data == nullptr || data->magic != LUA_NOTIFICATION_MAGIC) return nullptr;
   return data;
@@ -1610,7 +1624,7 @@ static int l_ui_show_notification(lua_State *L) {
     lv_obj_set_scrollbar_mode(bar, LV_SCROLLBAR_MODE_OFF);
     lv_obj_set_style_bg_opa(bar, 175, 0);
     lv_obj_set_style_pad_all(bar, 0, 0);
-    lv_obj_add_flag(bar, LUA_NOTIFICATION_BAR_FLAG);
+    lua_obj_mark_notification_bar(bar);
 
     auto *data = new LuaNotificationBar{LUA_NOTIFICATION_MAGIC, bar, nullptr, false};
     lv_obj_set_user_data(bar, data);
@@ -1698,7 +1712,7 @@ void show_lua_error_on_app_page(const std::string &script_path, const std::strin
     if (!lv_obj_is_valid(page)) return;
 
     lv_obj_clean(page);
-    lv_obj_clear_flag(page, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(page, false);
     lv_obj_set_style_bg_color(page, lv_color_hex(0x000000), 0);
     lv_obj_set_style_bg_grad_color(page, lv_color_hex(0x000000), 0);
     lv_obj_set_style_bg_grad_dir(page, LV_GRAD_DIR_NONE, 0);
