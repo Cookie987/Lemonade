@@ -374,7 +374,7 @@ logger:
 lua_runtime:
   id: lua
   enable_stub: false
-  force_32bit: true
+  force_32bit: false
   async_core: 0
 
 # tinyusb:

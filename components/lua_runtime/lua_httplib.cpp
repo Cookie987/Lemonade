@@ -34,11 +34,17 @@ namespace {
 
 static const char *const TAG = "lua_http";
 static const uint32_t HTTP_DEFAULT_TIMEOUT_MS = 10 * 60 * 1000UL;
-static const size_t HTTP_BUFFER_SIZE = 512;
+// esp_http_client 的 config.buffer_size 同时用于「响应头缓冲区」，512 字节装不下
+// CDN 的多条响应头（会出现 "HTTP_HEADER: Buffer length is small to fit all the headers"），
+// 这里放到 2048：头随便发，读缓冲也顺带大一点。
+static const size_t HTTP_BUFFER_SIZE = 2048;
 static const int HTTP_MAX_REDIRECTS = 5;
 // HTTPS/TLS + Lua + JSON needs a lot of stack; this worker is separate from the Lua task.
 static const uint32_t HTTP_WORKER_STACK = 20480;
 static const size_t HTTP_MAX_INFLIGHT = 4;
+// esp_http_client 每读 512 字节就会回调一次进度。原样转给 Lua 会把 app 任务打爆
+// （5 MB 下载 ≈ 一万次 Lua 调用），所以按时间节流；首个和传输完成时照常放行。
+static const uint32_t HTTP_PROGRESS_INTERVAL_MS = 100;
 
 struct LuaHttpHeader {
   std::string name;
@@ -98,6 +104,15 @@ struct HttpJob {
   std::atomic<bool> cancelled{false};
   bool done{false};        // guarded by g_jobs_lock
   bool dispatched{false};  // guarded by g_jobs_lock
+
+  // 进度回调的引用和最新数值。worker 只写数值 + 发消息，回调本身由 app 任务
+  // （lua_http_dispatch）执行，worker 永远不碰 Lua 状态。
+  std::atomic<int> callback_ref{LUA_NOREF};
+  std::atomic<int> userdata_ref{LUA_NOREF};
+  std::atomic<size_t> progress_content{0};
+  std::atomic<size_t> progress_body{0};
+  std::atomic<bool> progress_pending{false};
+  std::atomic<bool> progress_error_logged{false};
 };
 
 static SemaphoreHandle_t g_jobs_lock = nullptr;
@@ -146,6 +161,19 @@ static void lua_http_cleanup_refs(lua_State *L, LuaHttpOptions &opts) {
   if (opts.userdata_ref != LUA_NOREF) {
     luaL_unref(L, LUA_REGISTRYINDEX, opts.userdata_ref);
     opts.userdata_ref = LUA_NOREF;
+  }
+}
+
+// 释放一个 job 持有的 Lua 引用（协程 + 进度回调）。只能在这个脚本自己的 Lua 任务上
+// 调用；workers 从不碰 Lua 状态。
+static void lua_http_release_job_refs(lua_State *L, HttpJob &job) {
+  int callback_ref = job.callback_ref.exchange(LUA_NOREF);
+  if (callback_ref != LUA_NOREF) {
+    luaL_unref(L, LUA_REGISTRYINDEX, callback_ref);
+  }
+  int userdata_ref = job.userdata_ref.exchange(LUA_NOREF);
+  if (userdata_ref != LUA_NOREF) {
+    luaL_unref(L, LUA_REGISTRYINDEX, userdata_ref);
   }
 }
 
@@ -339,17 +367,17 @@ static bool lua_http_is_complete(int status_code, bool chunked, size_t content_l
   return esp_http_client_is_complete_data_received(client);
 }
 
-static bool lua_http_call_progress(lua_State *L, const LuaHttpOptions &opts, size_t content_length, size_t body_length,
-                                   std::string &error) {
-  if (opts.callback_ref == LUA_NOREF) {
+static bool lua_http_invoke_progress(lua_State *L, int callback_ref, int userdata_ref, size_t content_length,
+                                     size_t body_length, std::string &error) {
+  if (callback_ref == LUA_NOREF) {
     return true;
   }
 
-  lua_rawgeti(L, LUA_REGISTRYINDEX, opts.callback_ref);
+  lua_rawgeti(L, LUA_REGISTRYINDEX, callback_ref);
   lua_pushinteger(L, static_cast<lua_Integer>(content_length));
   lua_pushinteger(L, static_cast<lua_Integer>(body_length));
-  if (opts.userdata_ref != LUA_NOREF) {
-    lua_rawgeti(L, LUA_REGISTRYINDEX, opts.userdata_ref);
+  if (userdata_ref != LUA_NOREF) {
+    lua_rawgeti(L, LUA_REGISTRYINDEX, userdata_ref);
   } else {
     lua_pushnil(L);
   }
@@ -362,6 +390,49 @@ static bool lua_http_call_progress(lua_State *L, const LuaHttpOptions &opts, siz
   }
 
   return true;
+}
+
+static bool lua_http_call_progress(lua_State *L, const LuaHttpOptions &opts, size_t content_length, size_t body_length,
+                                   std::string &error) {
+  return lua_http_invoke_progress(L, opts.callback_ref, opts.userdata_ref, content_length, body_length, error);
+}
+
+// 执行某个 job 待投递的进度。必须在本脚本的 Lua 任务上调用，且不能持有 g_jobs_lock
+// （回调里可能再次发起 http.request，那会去拿同一把锁）。
+static void lua_http_flush_job_progress(lua_State *L, const std::shared_ptr<HttpJob> &job) {
+  if (!job->progress_pending.exchange(false)) {
+    return;
+  }
+  const int callback_ref = job->callback_ref.load();
+  if (callback_ref == LUA_NOREF) {
+    return;
+  }
+
+  std::string error;
+  if (!lua_http_invoke_progress(L, callback_ref, job->userdata_ref.load(), job->progress_content.load(),
+                                job->progress_body.load(), error)) {
+    // 和阻塞路径不同：进度回调出错不中止传输，只记一次日志，避免每拍都刷屏。
+    if (!job->progress_error_logged.exchange(true)) {
+      ESP_LOGE(TAG, "progress callback error: %s", error.c_str());
+    }
+  }
+}
+
+// 把 owner 名下所有待投递的进度都执行掉。先在锁内快照，再在锁外调 Lua。
+static void lua_http_flush_owner_progress(lua_State *L, const std::string &owner) {
+  std::vector<std::shared_ptr<HttpJob>> pending;
+  {
+    xSemaphoreTake(g_jobs_lock, portMAX_DELAY);
+    for (const auto &entry : g_jobs) {
+      if (entry.second->owner == owner && entry.second->progress_pending.load()) {
+        pending.push_back(entry.second);
+      }
+    }
+    xSemaphoreGive(g_jobs_lock);
+  }
+  for (const auto &job : pending) {
+    lua_http_flush_job_progress(L, job);
+  }
 }
 
 static void lua_http_push_headers(lua_State *L, const std::vector<LuaHttpHeader> &headers) {
@@ -380,12 +451,40 @@ static int lua_http_push_error(lua_State *L, int code) {
   return 3;
 }
 
+// 进度回调节流器。首帧（拿到 content_length）和传输完成时必须放行，否则 UI 拿不到
+// 总大小、也停不到 100%。
+class LuaHttpProgressGate {
+ public:
+  bool allow(size_t content_length, size_t body_length) {
+    const uint32_t now = esphome::millis();
+    const bool complete = content_length > 0 && body_length >= content_length;
+    if (this->called_ && !complete && now - this->last_ms_ < HTTP_PROGRESS_INTERVAL_MS) {
+      return false;
+    }
+    this->called_ = true;
+    this->last_ms_ = now;
+    return true;
+  }
+
+ private:
+  uint32_t last_ms_{0};
+  bool called_{false};
+};
+
 // Pure C++ request core, used by both the blocking path (Lua task) and the async worker.
 static void lua_http_perform(const HttpRequest &req, HttpResult &out, const std::function<bool()> &should_abort,
                              const std::function<bool(size_t, size_t)> &progress) {
   out.download = !req.dst.empty();
   out.code = -ESP_FAIL;
   out.ok = false;
+
+  LuaHttpProgressGate progress_gate;
+  auto report_progress = [&](size_t content_length, size_t body_length) {
+    if (!progress || !progress_gate.allow(content_length, body_length)) {
+      return true;
+    }
+    return progress(content_length, body_length);
+  };
 
   esp_http_client_method_t method_idf = HTTP_METHOD_GET;
   if (!lua_http_parse_method(req.method, method_idf)) {
@@ -403,6 +502,18 @@ static void lua_http_perform(const HttpRequest &req, HttpResult &out, const std:
 
   if (!req.adapter.empty()) {
     ESP_LOGW(TAG, "adapter option is not implemented yet, ignored: %s", req.adapter.c_str());
+  }
+
+  // 落盘下载整个传输期间都在写 SD 卡，声明"长占用"：usb_msc 会因此拒绝切进读卡器
+  // 模式，而不是在写文件的中途把 FATFS 拆掉（那会崩在 FatFs 里）。拿不到说明卡已经
+  // 交给电脑了 —— 写进去也没人看得见，直接失败。
+  bool storage_held = false;
+  if (out.download) {
+    storage_held = esphome::lua_runtime::lua_storage_long_begin();
+    if (!storage_held) {
+      out.code = -ESP_ERR_INVALID_STATE;
+      return;
+    }
   }
 
   const bool secure = req.url.rfind("https://", 0) == 0;
@@ -542,7 +653,7 @@ static void lua_http_perform(const HttpRequest &req, HttpResult &out, const std:
       response_body.reserve(content_length);
     }
 
-    if (progress && !progress(content_length, total_body_len)) {
+    if (!report_progress(content_length, total_body_len)) {
       result_code = -ESP_FAIL;
       break;
     }
@@ -555,7 +666,11 @@ static void lua_http_perform(const HttpRequest &req, HttpResult &out, const std:
         break;
       }
       int read_len = esp_http_client_read(client, reinterpret_cast<char *>(buffer), sizeof(buffer));
-      esphome::App.feed_wdt();
+      // 这里**不能**调 App.feed_wdt()：本函数跑在 HTTP worker（异步）或 Lua 任务（阻塞
+      // 路径）上，两者都不是 WDT 订阅任务。esp_task_wdt_reset() 对它们无效（串口每秒
+      // 一条 task not found），而 Application::feed_wdt_slow_() 仍会更新全局的
+      // last_wdt_feed_，把主循环的喂狗限流窗口一起吃掉 —— 结果就是 UI 完全正常，
+      // 主循环却 5 秒喂不到狗被杀。主循环自己会喂。
 
       if (read_len > 0) {
         total_body_len += static_cast<size_t>(read_len);
@@ -570,7 +685,7 @@ static void lua_http_perform(const HttpRequest &req, HttpResult &out, const std:
           response_body.append(reinterpret_cast<const char *>(buffer), read_len);
         }
 
-        if (progress && !progress(content_length, total_body_len)) {
+        if (!report_progress(content_length, total_body_len)) {
           result_code = -ESP_FAIL;
           break;
         }
@@ -596,6 +711,12 @@ static void lua_http_perform(const HttpRequest &req, HttpResult &out, const std:
     }
   } while (false);
 
+  // 收尾补一拍进度：短下载（不到一个节流窗口）和 chunked（content_length 未知）否则
+  // 可能永远看不到 100%。重复上报同样的数值对调用方无副作用。
+  if (ok && progress) {
+    progress(content_length, total_body_len);
+  }
+
   if (output.is_open()) {
     output.close();
   }
@@ -615,6 +736,7 @@ static void lua_http_perform(const HttpRequest &req, HttpResult &out, const std:
       ESP_LOGW(TAG, "request failed: code=%d", result_code);
     }
   }
+  if (storage_held) esphome::lua_runtime::lua_storage_long_end();
 }
 
 static int lua_http_yield_cont(lua_State *L, int status, lua_KContext ctx) {
@@ -643,20 +765,36 @@ static bool ensure_worker_locked() {
 }
 
 // Starts a request on the worker pool. Returns 0 when the job was queued (the caller must
-// then yield with lua_http_yield_cont), or 3 with an error result already pushed.
-static int lua_http_start_async(lua_State *L, HttpRequest &req) {
+// then yield with lua_http_yield_cont), or 3 with an error result already pushed. Takes
+// ownership of the two registry refs: on success they belong to the job, on failure they
+// are released here so the caller never has to unref them.
+static int lua_http_start_async(lua_State *L, HttpRequest &req, int callback_ref, int userdata_ref) {
+  auto fail = [&](int code) {
+    if (callback_ref != LUA_NOREF) {
+      luaL_unref(L, LUA_REGISTRYINDEX, callback_ref);
+      callback_ref = LUA_NOREF;
+    }
+    if (userdata_ref != LUA_NOREF) {
+      luaL_unref(L, LUA_REGISTRYINDEX, userdata_ref);
+      userdata_ref = LUA_NOREF;
+    }
+    return lua_http_push_error(L, code);
+  };
+
   const std::string owner = esphome::lua_runtime::lua_runtime_script_path(L);
   if (owner.empty()) {
-    return lua_http_push_error(L, -ESP_ERR_INVALID_STATE);
+    return fail(-ESP_ERR_INVALID_STATE);
   }
 
   ensure_jobs_lock();
   if (g_jobs_lock == nullptr) {
-    return lua_http_push_error(L, -ESP_ERR_NO_MEM);
+    return fail(-ESP_ERR_NO_MEM);
   }
   auto job = std::make_shared<HttpJob>();
   job->owner = owner;
   job->req = std::move(req);
+  job->callback_ref.store(callback_ref);
+  job->userdata_ref.store(userdata_ref);
   lua_pushthread(L);
   job->co_ref = luaL_ref(L, LUA_REGISTRYINDEX);
 
@@ -668,7 +806,7 @@ static int lua_http_start_async(lua_State *L, HttpRequest &req) {
     if (g_queue == nullptr) {
       xSemaphoreGive(g_jobs_lock);
       luaL_unref(L, LUA_REGISTRYINDEX, job->co_ref);
-      return lua_http_push_error(L, -ESP_ERR_NO_MEM);
+      return fail(-ESP_ERR_NO_MEM);
     }
 
     // Per-script limit (it used to count every script's jobs together, so one app could eat
@@ -680,13 +818,13 @@ static int lua_http_start_async(lua_State *L, HttpRequest &req) {
     if (inflight >= HTTP_MAX_INFLIGHT) {
       xSemaphoreGive(g_jobs_lock);
       luaL_unref(L, LUA_REGISTRYINDEX, job->co_ref);
-      return lua_http_push_error(L, -ESP_ERR_NO_MEM);
+      return fail(-ESP_ERR_NO_MEM);
     }
 
     if (!ensure_worker_locked()) {
       xSemaphoreGive(g_jobs_lock);
       luaL_unref(L, LUA_REGISTRYINDEX, job->co_ref);
-      return lua_http_push_error(L, -ESP_ERR_NO_MEM);
+      return fail(-ESP_ERR_NO_MEM);
     }
 
     job->id = g_next_job_id++;
@@ -698,7 +836,7 @@ static int lua_http_start_async(lua_State *L, HttpRequest &req) {
       g_jobs.erase(job->id);
       xSemaphoreGive(g_jobs_lock);
       luaL_unref(L, LUA_REGISTRYINDEX, job->co_ref);
-      return lua_http_push_error(L, -ESP_ERR_NO_MEM);
+      return fail(-ESP_ERR_NO_MEM);
     }
     xSemaphoreGive(g_jobs_lock);
   }
@@ -716,15 +854,21 @@ static int lua_http_request(lua_State *L) {
     return luaL_error(L, "%s", parse_error.c_str());
   }
 
-  // Inside a coroutine (e.g. sys.taskInit) the request runs on a worker and this coroutine
-  // is resumed with the result. Progress callbacks need the Lua state during the transfer,
-  // so those requests keep the blocking path.
-  if (lua_isyieldable(L) && opts.callback_ref == LUA_NOREF && opts.userdata_ref == LUA_NOREF) {
-    int started = lua_http_start_async(L, req);
+  // 协程里一律走 worker：请求在 worker 上跑，完成时由 MSG_HTTP 唤醒协程；进度回调
+  // 也以消息形式回到 app 任务执行（见 lua_http_dispatch），所以 dst + callback +
+  // 异步可以同时用，不再退化成阻塞实现。
+  //
+  // 只有不可 yield 的调用点（main.lua 顶层、LVGL 事件回调）才会走下面的阻塞路径。
+  if (lua_isyieldable(L)) {
+    int started = lua_http_start_async(L, req, opts.callback_ref, opts.userdata_ref);
     if (started == 0) {
+      // 两个 registry 引用已经移交 job，由 dispatch/cancel_owner 负责释放。
+      opts.callback_ref = LUA_NOREF;
+      opts.userdata_ref = LUA_NOREF;
       lua_settop(L, 0);
       return lua_yieldk(L, 0, 0, lua_http_yield_cont);
     }
+    // 启动失败时 start_async 已经把引用释放掉了，这里不能再 cleanup。
     return started;
   }
 
@@ -777,7 +921,22 @@ static void lua_http_worker(void *arg) {
 
     HttpResult result;
     auto should_abort = [&job]() { return job->cancelled.load(std::memory_order_acquire); };
-    lua_http_perform(job->req, result, should_abort, nullptr);
+    // 进度只写数值并发 MSG_HTTP，真正调 Lua 在 app 任务上（lua_http_dispatch）。节流在
+    // lua_http_perform 里做，这里每次被调用都是已经允许上报的一拍。
+    auto report_progress = [&job](size_t content_length, size_t body_length) {
+      if (job->callback_ref.load() == LUA_NOREF) {
+        return true;
+      }
+      job->progress_content.store(content_length);
+      job->progress_body.store(body_length);
+      // 队列里已经有一条待投递的进度就不再发：app 队列只有 16 格，每秒 10 条的进度
+      // 通知会把别的消息挤掉。dispatch 取走（exchange 成 false）后下一拍才会再发。
+      if (!job->progress_pending.exchange(true)) {
+        esphome::lua_runtime::lua_http_notify(job->owner);
+      }
+      return true;
+    };
+    lua_http_perform(job->req, result, should_abort, report_progress);
     job->result = std::move(result);
 
     {
@@ -803,10 +962,14 @@ static const luaL_Reg HTTP_FUNCS[] = {
 namespace esphome {
 namespace lua_runtime {
 
-// Called from the Lua task (rtos.receive). Takes one finished job for this script and
-// resumes the coroutine that was parked in http.request with (code, headers, body).
+// Called from the Lua task (rtos.receive). 投递该脚本的进度回调，并恢复已经完成的请求
+// 所挂起的协程（收到 code, headers, body）。
 void lua_http_dispatch(lua_State *L, const std::string &owner) {
   if (g_jobs_lock == nullptr) return;
+
+  // 进度消息和完成消息共用 MSG_HTTP，所以每进来一次都先把进度清掉；这样完成之前的
+  // 最后一拍（100%）不会丢。
+  lua_http_flush_owner_progress(L, owner);
 
   while (true) {
     std::shared_ptr<HttpJob> job;
@@ -824,13 +987,20 @@ void lua_http_dispatch(lua_State *L, const std::string &owner) {
     }
     if (!job) return;
 
-    if (job->co_ref == LUA_NOREF) continue;
+    // 已完成但还没送到 Lua 的最后一拍进度。
+    lua_http_flush_job_progress(L, job);
+
+    if (job->co_ref == LUA_NOREF) {
+      lua_http_release_job_refs(L, *job);
+      continue;
+    }
 
     lua_rawgeti(L, LUA_REGISTRYINDEX, job->co_ref);
     lua_State *co = lua_tothread(L, -1);
     lua_pop(L, 1);
     if (co == nullptr) {
       luaL_unref(L, LUA_REGISTRYINDEX, job->co_ref);
+      lua_http_release_job_refs(L, *job);
       continue;
     }
 
@@ -860,6 +1030,7 @@ void lua_http_dispatch(lua_State *L, const std::string &owner) {
     // On LUA_YIELD the coroutine is kept alive either by the new HTTP job it parked on or
     // by sys.wait/sys.waitUntil's own reference; on completion/error it is dead.
     luaL_unref(L, LUA_REGISTRYINDEX, job->co_ref);
+    lua_http_release_job_refs(L, *job);
   }
 }
 
@@ -876,6 +1047,8 @@ void lua_http_cancel_owner(lua_State *L, const std::string &owner) {
         luaL_unref(L, LUA_REGISTRYINDEX, it->second->co_ref);
         it->second->co_ref = LUA_NOREF;
       }
+      // 进度回调的引用也要一起放掉，否则脚本关掉后 registry 里留悬引用。
+      lua_http_release_job_refs(L, *it->second);
       it = g_jobs.erase(it);
     } else {
       ++it;

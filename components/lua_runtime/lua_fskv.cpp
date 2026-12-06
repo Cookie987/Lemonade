@@ -33,6 +33,7 @@ void register_fskv_api(lua_State *, const std::string &) {}
 
 #include "lua.hpp"
 #include "lua_json_util.h"
+#include "lua_runtime.h"
 
 namespace esphome {
 namespace lua_runtime {
@@ -250,7 +251,13 @@ bool write_file_text(const std::string &path, const std::string &body, std::stri
 // When `raw` is given it receives the file content that was parsed, which lets a
 // later save skip rewriting an unchanged store.
 bool load_store(const std::string &path, JsonDocument &doc, std::string &error, std::string *raw = nullptr) {
-  recover_store(path);
+  // 只有主文件不在时才需要恢复：主文件在 = 上一次原子写已经成功，*.tmp / *.bak 由
+  // 下一次 write_file_text() 自己覆盖/删除。以前这里无条件 recover_store()，于是
+  // 每次 fskv.get() 都要 unlink 一次 .tmp —— 读操作变成了 FAT 写操作，又慢又费卡，
+  // 而且把"读"放到了卸挂载窗口里（崩溃栈里的 f_unlink 就是这么来的）。
+  if (!path_exists(path)) {
+    recover_store(path);
+  }
 
   if (raw != nullptr) raw->clear();
 
@@ -399,14 +406,16 @@ bool ensure_store_ready(lua_State *L, std::string &package_name, std::string &da
     error = "mkdir failed";
     return false;
   }
-  // Restore an interrupted write before deciding whether the store is missing,
-  // otherwise creating a fresh store would discard a recoverable backup.
-  recover_store(file_path);
-  if (create_if_missing && !path_exists(file_path)) {
-    JsonDocument doc;
-    doc.to<JsonObject>();
-    if (!save_store(file_path, doc, error)) {
-      return false;
+  // 只有主文件真的不在时才需要恢复（*.bak 是上一次原子写留下的完整副本），否则
+  // 建新 store 会把可恢复的备份丢掉；主文件在的话什么也不用做，读路径不碰写操作。
+  if (!path_exists(file_path)) {
+    recover_store(file_path);
+    if (create_if_missing && !path_exists(file_path)) {
+      JsonDocument doc;
+      doc.to<JsonObject>();
+      if (!save_store(file_path, doc, error)) {
+        return false;
+      }
     }
   }
   return true;
@@ -439,6 +448,9 @@ size_t volume_total_or_zero(const std::string &path) {
 }
 
 int l_fskv_init(lua_State *L) {
+  // 读卡器模式下 SD 卡在电脑手里：绝不进 FATFS（见 lua_runtime.h 的闸门说明）。
+  StorageGuard storage;
+  if (!storage.ok()) luaL_error(L, "%s", LUA_STORAGE_UNAVAILABLE_ERROR);
   LockGuard lock(g_fskv_lock);
 
   std::string package_name;
@@ -475,6 +487,10 @@ int l_fskv_set(lua_State *L) {
     return 1;
   }
 
+  // 读卡器模式下 SD 卡在电脑手里：绝不进 FATFS（见 lua_runtime.h 的闸门说明）。
+  // 放在编码之后：编码可能触发 Lua 元方法，持锁时不能跑任意 Lua 代码。
+  StorageGuard storage;
+  if (!storage.ok()) luaL_error(L, "%s", LUA_STORAGE_UNAVAILABLE_ERROR);
   LockGuard lock(g_fskv_lock);
 
   std::string package_name;
@@ -534,6 +550,9 @@ int l_fskv_sett(lua_State *L) {
     return 1;
   }
 
+  // 读卡器模式下 SD 卡在电脑手里：绝不进 FATFS（见 lua_runtime.h 的闸门说明）。
+  StorageGuard storage;
+  if (!storage.ok()) luaL_error(L, "%s", LUA_STORAGE_UNAVAILABLE_ERROR);
   LockGuard lock(g_fskv_lock);
 
   std::string package_name;
@@ -588,6 +607,9 @@ int l_fskv_sett(lua_State *L) {
 }
 
 int l_fskv_get(lua_State *L) {
+  // 读卡器模式下 SD 卡在电脑手里：绝不进 FATFS（见 lua_runtime.h 的闸门说明）。
+  StorageGuard storage;
+  if (!storage.ok()) luaL_error(L, "%s", LUA_STORAGE_UNAVAILABLE_ERROR);
   std::string key;
   if (!get_fskv_key(L, 1, key)) {
     lua_pushnil(L);
@@ -650,6 +672,9 @@ int l_fskv_get(lua_State *L) {
 }
 
 int l_fskv_del(lua_State *L) {
+  // 读卡器模式下 SD 卡在电脑手里：绝不进 FATFS（见 lua_runtime.h 的闸门说明）。
+  StorageGuard storage;
+  if (!storage.ok()) luaL_error(L, "%s", LUA_STORAGE_UNAVAILABLE_ERROR);
   std::string key;
   if (!get_fskv_key(L, 1, key)) {
     lua_pushboolean(L, 0);
@@ -687,6 +712,9 @@ int l_fskv_del(lua_State *L) {
 }
 
 int l_fskv_clear(lua_State *L) {
+  // 读卡器模式下 SD 卡在电脑手里：绝不进 FATFS（见 lua_runtime.h 的闸门说明）。
+  StorageGuard storage;
+  if (!storage.ok()) luaL_error(L, "%s", LUA_STORAGE_UNAVAILABLE_ERROR);
   LockGuard lock(g_fskv_lock);
 
   std::string package_name;
@@ -726,6 +754,9 @@ void ensure_iter_metatable(lua_State *L) {
 }
 
 int l_fskv_iter(lua_State *L) {
+  // 读卡器模式下 SD 卡在电脑手里：绝不进 FATFS（见 lua_runtime.h 的闸门说明）。
+  StorageGuard storage;
+  if (!storage.ok()) luaL_error(L, "%s", LUA_STORAGE_UNAVAILABLE_ERROR);
   LockGuard lock(g_fskv_lock);
 
   std::string package_name;
@@ -778,6 +809,9 @@ int l_fskv_next(lua_State *L) {
 }
 
 int l_fskv_status(lua_State *L) {
+  // 读卡器模式下 SD 卡在电脑手里：绝不进 FATFS（见 lua_runtime.h 的闸门说明）。
+  StorageGuard storage;
+  if (!storage.ok()) luaL_error(L, "%s", LUA_STORAGE_UNAVAILABLE_ERROR);
   LockGuard lock(g_fskv_lock);
 
   std::string package_name;

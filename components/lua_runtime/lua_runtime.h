@@ -1,6 +1,7 @@
 #pragma once
 
 #include <functional>
+#include <cstdint>
 #include <string>
 #include <utility>
 #include <vector>
@@ -38,6 +39,45 @@ bool lua_abort_requested(lua_State *L);
 bool lua_stop_pending(lua_State *L);
 // Raises the "aborted" error when lua_stop_pending() is true. Call it only after cleanup.
 void lua_abort_if_stopped(lua_State *L);
+
+// --------------------------------------------------------------- SD 卡闸门
+// Lua 侧每一次文件系统调用（fskv / fs / 下载落盘 / lib 目录扫描）都要过这道闸门：
+// Lua 脚本跑在独立的 FreeRTOS 任务上，和主循环里的 usb_msc 并发。usb_msc 把 SD 卡交给
+// 电脑之前先 storage_close()（关闸门 + 等在 FATFS 里的调用出来）再卸挂载，否则
+// "abort_all() 之后应用还在收尾、顺手 fskv.get 一下" 会撞上已经卸掉的 FATFS —— 实测
+// 崩在 ff_disk_read()：diskio impl 被 ff_diskio_unregister() 置空，EXCVADDR = 0x8
+// 就是 NULL + 8 处的 read 函数指针。
+//
+// 进入返回 false 表示卡不在固件这边（读卡器模式），调用方必须放弃这次操作，绝不能
+// 继续碰 FATFS。超时不会发生（闸门只在 usb_msc 卸挂载的那一瞬间被独占）。
+bool lua_storage_enter();
+void lua_storage_leave();
+bool lua_storage_is_available();
+
+/// 闸门关着时 Lua 文件系统调用抛的错误。lua_runtime 把它和 OTA/abort 一样当成
+/// "预期内的停止"，不弹「Lua 脚本错误」页。
+extern const char *const LUA_STORAGE_UNAVAILABLE_ERROR;
+
+// 长时间占用 SD 的操作（应用商店安装/刷新、下载落盘）声明自己：usb_msc 见到就会
+// 拒绝切进读卡器模式，而不是在解压/写文件的中途把 FATFS 拆掉。begin 返回 false 表示
+// 卡已经交给电脑了，调用方应当放弃。
+bool lua_storage_long_begin();
+void lua_storage_long_end();
+
+/// RAII 包装：构造时进闸门，析构时出来。
+class StorageGuard {
+ public:
+  StorageGuard() : held_(lua_storage_enter()) {}
+  ~StorageGuard() {
+    if (this->held_) lua_storage_leave();
+  }
+  bool ok() const { return this->held_; }
+  StorageGuard(const StorageGuard &) = delete;
+  StorageGuard &operator=(const StorageGuard &) = delete;
+
+ protected:
+  bool held_;
+};
 
 // One running Lua app, for the settings "running apps" page.
 struct LuaAppInfo {
@@ -77,6 +117,12 @@ class LuaRuntime : public Component {
   bool run_file_async(const std::string &path);
   void mark_task_done(const std::string &path);
   void abort_all();
+  /// 关掉 SD 卡闸门并等在途的 Lua 文件系统调用结束（usb_msc 卸 FATFS 之前调用）。
+  /// 返回 false 表示还有长时间占用（应用商店/下载）或调用没退出来 —— 闸门保持打开，
+  /// 调用方不能动卡。成功返回后闸门一直关着，直到 storage_open()。
+  bool storage_close(uint32_t timeout_ms);
+  /// SD 卡回到固件这边（重新挂上 FATFS）之后重新打开闸门。
+  void storage_open();
   /// Snapshot of the running Lua apps (settings page). Safe to call from the main task.
   std::vector<LuaAppInfo> list_apps();
   /// Stops one app by directory (e.g. "/sdcard/opt/com.lemonade.dictionary").

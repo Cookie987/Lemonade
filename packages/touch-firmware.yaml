@@ -59,4 +59,7 @@ packages:
 
 # 崩溃时在屏上直接渲染 panic 信息并停住（按 HOME 或 120s 超时重启）。
 # 钩子由 ESPHome 的 __wrap_esp_panic_handler() 调用，见 components/panic_screen/。
+# invert: bootloader/panic 用的是精简初始化序列，这块 ST7789V 面板需要 INVON
+# （mipi_spi 驱动那边的 invert_colors 是另一套序列的语义，不能直接套用）。
 panic_screen:
+  invert: true

@@ -13,6 +13,7 @@
 #include <zlib.h>
 
 #include "esp_heap_caps.h"
+#include <esp_task_wdt.h>
 #include "esphome/components/json/json_util.h"
 #include "esphome/components/lua_runtime/lua_manifest.h"
 #include "esphome/components/lua_runtime/lua_runtime.h"
@@ -33,6 +34,17 @@ static const char *const TMP_PACKAGE_ROOT = "/sdcard/tmp/appstore/packages";
 static const char *const TMP_STAGE_ROOT = "/sdcard/tmp/appstore/stage";
 static const char *const BACKUP_ROOT = "/sdcard/var/appstore/backup";
 static constexpr configSTACK_DEPTH_TYPE WORKER_STACK_SIZE = 14336;
+
+// App.feed_wdt() 只对「自己就是 WDT 订阅任务」的调用者有效。下载/解压跑在 app_store
+// worker（core 0）上，它没有订阅 WDT：esp_task_wdt_reset() 会被 IDF 拒绝（串口每秒
+// 一条 task not found），而 Application::feed_wdt_slow_() 仍会更新全局的
+// last_wdt_feed_，把主循环的喂狗限流窗口一起吃掉 —— 结果是 UI 完全正常、主循环却
+// 5 秒喂不到狗被杀。所以先确认当前任务确实被订阅再喂。
+inline void feed_wdt_if_subscribed() {
+  if (esp_task_wdt_status(nullptr) == ESP_OK) {
+    App.feed_wdt();
+  }
+}
 
 static constexpr uint32_t ZIP_EOCD_SIGNATURE = 0x06054b50UL;
 static constexpr uint32_t ZIP_CENTRAL_SIGNATURE = 0x02014b50UL;
@@ -456,7 +468,13 @@ void AppStore::worker_task_entry_(void *param) {
   std::string app_id = args->app_id;
   delete args;
 
+  // 整个任务期间占着 SD 卡（下载、解压、改名都在写 FATFS）：usb_msc 看到这个标记会
+  // 拒绝切进读卡器模式，而不是在解压/写文件的中途把文件系统拆掉。卡已经交给电脑时
+  // 拿不到标记，任务照跑 —— 那时的文件操作会干净地返回 ENODEV，不会崩。
+  const bool storage_held = lua_runtime::lua_storage_long_begin();
   self->run_worker_(op, app_id);
+  if (storage_held) lua_runtime::lua_storage_long_end();
+
   vTaskDeleteWithCaps(nullptr);
 }
 
@@ -735,7 +753,7 @@ bool AppStore::read_http_text_(const std::string &url, std::string &body, std::s
   uint32_t last_data_time = millis();
   while (true) {
     int read_len = container->read(buffer, sizeof(buffer));
-    App.feed_wdt();
+    feed_wdt_if_subscribed();
     yield();
 
     auto result = http_request::http_read_loop_result(read_len, last_data_time, this->parent_->get_timeout(),
@@ -789,7 +807,7 @@ bool AppStore::download_to_file_(const std::string &url, const std::string &dst_
   uint32_t last_data_time = millis();
   while (true) {
     int read_len = container->read(buffer, sizeof(buffer));
-    App.feed_wdt();
+    feed_wdt_if_subscribed();
     yield();
 
     auto result = http_request::http_read_loop_result(read_len, last_data_time, this->parent_->get_timeout(),
@@ -1049,7 +1067,7 @@ bool AppStore::extract_zip_to_dir_(const std::string &zip_path, const std::strin
         crc = crc32(crc, buffer, chunk_size);
         written_size += chunk_size;
         remaining -= static_cast<uint32_t>(chunk_size);
-        App.feed_wdt();
+        feed_wdt_if_subscribed();
         yield();
       }
     } else if (entry.method == 8) {
@@ -1103,7 +1121,7 @@ bool AppStore::extract_zip_to_dir_(const std::string &zip_path, const std::strin
             ok = false;
             break;
           }
-          App.feed_wdt();
+          feed_wdt_if_subscribed();
           yield();
           continue;
         }
@@ -1117,7 +1135,7 @@ bool AppStore::extract_zip_to_dir_(const std::string &zip_path, const std::strin
           ok = false;
           break;
         }
-        App.feed_wdt();
+        feed_wdt_if_subscribed();
         yield();
       }
 

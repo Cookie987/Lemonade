@@ -37,6 +37,8 @@ $env:PYTHONIOENCODING='UTF-8'; $env:PYTHONUTF8='1'
 .venv\Scripts\esphome.exe upload --device OTA touch3.2_canary.yaml
 ```
 
+**除非用户显式要求，否则不要运行编译和 OTA**
+
 - **`secrets.yaml` 必须存在**（被 gitignore）。没有时先 `cp .github/ci-secrets.yaml secrets.yaml` 用占位值，否则 `esphome config` 直接报错。
 - 需要的 secret 名：`wifi_ssid` `wifi_password` `ota_password` `mqtt_server` `mqtt_username` `mqtt_password` `mqtt_register_url` `app_store_index_url` `update_info_url_t_stable` `update_info_url_t_canary` `update_info_url_t32_canary`。
 - VS Code 有现成任务：`.vscode/tasks.json`（Compile / OTA Upload / Compile & Upload）。

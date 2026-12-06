@@ -17,9 +17,12 @@
 #include "soc/gpio_num.h"
 
 #include "bl_adc.h"
+#include "board_config.h"  // 由 components/board_config.py 从 YAML 生成
 
 #define BAT_ADC_UNIT        ADC_UNIT_1
-#define BAT_ADC_CHANNEL     ADC_CHANNEL_1   // GPIO2
+#define BAT_ADC_CHANNEL     ((adc_channel_t)BOARD_BATTERY_ADC_CHANNEL)  // 来自 sensor.battery_voltage.pin
+#define BAT_ADC_GPIO        ((gpio_num_t)BOARD_BATTERY_ADC_GPIO)
+#define BAT_ADC_MULTIPLIER  BOARD_BATTERY_MULTIPLIER                    // 来自 filters: multiply
 #define ADC_SAMPLE_COUNT    16
 
 // eFuse 校准参考点：电压 850mV 对应的 ADC1/6dB raw 计数（每颗芯片不同）
@@ -50,10 +53,10 @@ void bootloader_adc_init(void)
     SET_PERI_REG_MASK(SYSTEM_PERIP_RST_EN0_REG, SYSTEM_APB_SARADC_RST);
 
     // 3. 将 GPIO2 配置为模拟输入模式（禁用数字输入、输出、上下拉）
-    gpio_ll_input_disable(&GPIO, GPIO_NUM_2);
-    gpio_ll_output_disable(&GPIO, GPIO_NUM_2);
-    gpio_ll_pullup_dis(&GPIO, GPIO_NUM_2);
-    gpio_ll_pulldown_dis(&GPIO, GPIO_NUM_2);
+    gpio_ll_input_disable(&GPIO, BAT_ADC_GPIO);
+    gpio_ll_output_disable(&GPIO, BAT_ADC_GPIO);
+    gpio_ll_pullup_dis(&GPIO, BAT_ADC_GPIO);
+    gpio_ll_pulldown_dis(&GPIO, BAT_ADC_GPIO);
 
     // 4. 使能 ADC1 控制器
     adc_oneshot_ll_enable(ADC_UNIT_1);
@@ -191,7 +194,7 @@ uint32_t bootloader_adc_read_mv(void)
     } else {
         pin_mv = (uint32_t)((raw_64 * 2200U) / 4095U);
     }
-    uint32_t bat_mv = (uint32_t)(((uint64_t)pin_mv * 5U));
+    uint32_t bat_mv = (uint32_t)(((uint64_t)pin_mv * BAT_ADC_MULTIPLIER));
 
     return bat_mv;
 }

@@ -136,12 +136,13 @@ lvgl:
             id: close_notification
             notification_message: "条私聊消息（特别关心）"
         - script.execute: message_init_chat_scroll_loaders
-        # tabview 的 tab 由内容容器滚动位置决定：如果这个位置在页面不在前台时被改动过，
-        # 进页面会停在“半格”位置（甚至纵向偏移），表现成打开消息页却停在“设置”tab 的底端。
-        # 进页面时对齐到整页，并清掉内容容器的纵向偏移。
+        # tabview 的“当前 tab”是 LVGL 按内容容器的滚动位置反推出来的，页面不在前台时
+        # 只要内容容器被滚动/重排过（典型：进小说等 Lua 应用再返回），这个反推值就会跑到
+        # 别的 tab 上——表现成"回到聊天自动跳到设置 tab"。所以这里不相信滚动位置，
+        # 按 message_tab_index 里记的用户意图恢复，再把各 tab 的纵向滚动归零。
         - lambda: |
             lv_obj_t *tab_cont = lv_tabview_get_content(tabview_message);
-            lv_tabview_set_act(tabview_message, lv_tabview_get_tab_act(tabview_message), LV_ANIM_OFF);
+            lv_tabview_set_act(tabview_message, id(message_tab_index), LV_ANIM_OFF);
             if (tab_cont != nullptr) {
               lv_obj_scroll_to_y(tab_cont, 0, LV_ANIM_OFF);
               // 各个 tab 自己的纵向滚动也归零：否则会把上次的滚动位置带进来，
@@ -187,10 +188,15 @@ lvgl:
                     uint16_t tab_act = lv_tabview_get_tab_act(tabview_message);
                     // tabview 的“当前 tab”是 LVGL 按内容容器的滚动位置反推的（见 lv_tabview 的
                     // SCROLL_END 处理），所以任何对 content 的滚动/重排都会触发 value 变化，
-                    // 哪怕消息页根本不在前台。此时写状态栏会把“消息/广场”的标题和动作按钮
-                    // 盖到正在显示的页面（典型是正在阅读的 Lua 应用页）的状态栏上。
-                    // 只有消息页真的在屏幕上时才允许改写状态栏。
-                    if (id(page_message).is_showing()) {
+                    // 哪怕消息页根本不在前台。两个后果：
+                    //   1. 后台跑 statusbar_enter 会把“消息/广场”的标题盖到别的页面（Lua 应用）上；
+                    //   2. 后台跑 chat_public_load / contacts_refresh_list 会 scroll_to_view，
+                    //      反过来再把 content 滚一下 —— 越滚越偏，最终停在“设置”tab。
+                    // 所以：所有带副作用的动作都只在消息页真的显示时才做。
+                    const bool showing = id(page_message).is_showing();
+                    if (showing) {
+                      // 只有"人在消息页上"的切换才算是用户意图；后台被滚动带偏的不算
+                      id(message_tab_index) = (uint8_t) tab_act;
                       if (tab_act == 0) {
                         id(statusbar_enter)->execute(std::string("消息"), false, 2);
                       } else if (tab_act == 1) {
@@ -205,11 +211,13 @@ lvgl:
                       lv_obj_align(id(obj_message_tab_indicator), LV_ALIGN_TOP_LEFT,
                                    tab_w * tab_act + tab_w / 2 - 16, 30);
                     }
-                    if (tab_act == 1) {
-                      id(unread_messages_public_badge) = 0;
-                      id(chat_public_load)->execute();
-                    } else if (tab_act == 0) {
-                      id(contacts_refresh_list)->execute();
+                    if (showing) {
+                      if (tab_act == 1) {
+                        id(unread_messages_public_badge) = 0;
+                        id(chat_public_load)->execute();
+                      } else if (tab_act == 0) {
+                        id(contacts_refresh_list)->execute();
+                      }
                     }
                     id(message_update_unread_indicators)->execute();
             size: 15%

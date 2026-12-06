@@ -12,13 +12,16 @@
 
 #include "bl_lcd.h"
 #include "bl_adc.h"
+#include "board_config.h"  // 由 components/board_config.py 从 YAML 生成
 
 void bootloader_hooks_include(void) {
 }
 
-#define ACC_EN_PIN 40
-#define BACKLIGHT_EN_PIN 8
-#define BOOT_KEY_PIN 39
+// 引脚与极性全部来自 YAML（switch.acc / output.backlight_pin / binary_sensor.home）
+#define ACC_EN_PIN       ((gpio_num_t)BOARD_ACC_PIN)
+#define BACKLIGHT_EN_PIN ((gpio_num_t)BOARD_BACKLIGHT_PIN)
+#define BOOT_KEY_PIN     ((gpio_num_t)BOARD_KEY_PIN)
+#define BOOT_KEY_LEVEL   BOARD_KEY_ACTIVE_LEVEL
 
 #define VER "1.3.0"
 
@@ -255,7 +258,7 @@ void bootloader_after_init(void) {
     esp_rom_printf("Battery raw: %lu\n", raw);
     uint8_t reason = esp_rom_get_reset_reason(0);
     esp_rom_printf("Reset reason: %d\n", reason);
-    if (bootloader_check_long_press(BOOT_KEY_PIN, 1, 180)) {
+    if (bootloader_check_long_press(BOOT_KEY_PIN, BOOT_KEY_LEVEL, 180)) {
         ESP_LOGI("pmserv", "Long press confirmed.");
     }
     // 只有在上电时才判断按键，重启时不判断

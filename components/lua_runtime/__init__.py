@@ -54,9 +54,15 @@ async def to_code(config):
     if config[CONF_ENABLE_STUB]:
         cg.add_define("LUA_RUNTIME_STUB")
 
-    if config[CONF_FORCE_32BIT]:
-        # Avoid 'long long' requirement on some embedded toolchains
-        cg.add_define("LUA_32BITS")
+    # 整数宽度会改变 lua_Integer/lua_Number 以及 TValue 的布局，整个 Lua 运行时必须
+    # 用同一个值：这里用全局 build flag，不能用 add_define —— 后者只写进
+    # esphome/core/defines.h，只有 C++ 侧 include 得到，Lua 的 .c 源文件看不到，
+    # 会造成核心 32 位、绑定 64 位的 ABI 分裂（表现为莫名其妙的指针/栈错乱）。
+    # 32 位是 luaconf.h 的默认值，不需要额外 flag。
+    if not config[CONF_FORCE_32BIT]:
+        # 64 位：宽整数（精确时间戳、大容量），代价是每个 Lua 值占两倍内存。
+        # 切换这个 flag 会让整份工程重编，属正常现象。
+        cg.add_build_flag("-DLUA_RUNTIME_64BIT")
 
     cg.add(var.set_async_core(config[CONF_ASYNC_CORE]))
 

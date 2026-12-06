@@ -12,6 +12,14 @@ namespace lua_runtime {
 void register_app_page(const std::string &app_dir, lv_obj_t *page);
 void unregister_app_page(const std::string &app_dir);
 bool is_active_app_page();
+// 指定对象是不是 Lua 应用页（不是 ESPHome 的 lvgl page）。
+// 锁屏恢复时要靠它判断“解锁后要回到的是应用页”：应用页是裸 lv_scr_load 显示的，
+// 屏幕上真正切过去要等一帧动画，此时 lv_screen_active() 还停在锁屏/密码页。
+bool is_app_page(lv_obj_t *page);
+// 该应用页对应的 Lua 应用是否自己调用过 ui.hide_topbar()（true = 应用要求整条隐藏）。
+// 解锁恢复时用它尊重应用自己的意愿，而不是无条件显示 compat 状态栏。
+bool app_page_topbar_hidden(lv_obj_t *page);
+bool active_app_topbar_hidden();
 void register_lvgl_api(lua_State *L, const std::string &script_path);
 void cleanup_lvgl_api(lua_State *L);
 void show_lua_error_on_app_page(const std::string &script_path, const std::string &message);

@@ -85,8 +85,10 @@ Cookie IoT → 网络与连接
 ### 新增 `packages/s3_touch/statusbar.yaml`
 
 - `statusbar_root` / `statusbar_bg` / `btn_topbar_back` / `lbl_bar_time` / `lbl_topbar_title` / `lbl_bar_battery` / `btn_app_store_refresh`
-- 脚本：`statusbar_enter(title, back, action)`、`statusbar_compat(title)`、`statusbar_title(title)`、`statusbar_immersive`、`statusbar_overlay_hide`、`statusbar_restore`、`statusbar_update_status`、`page_back`
+- 脚本：`statusbar_enter(title, back, action)`、`statusbar_compat(title)`、`statusbar_title(title)`、`statusbar_immersive`、`statusbar_overlay_hide`、`statusbar_restore`、`statusbar_restore_app(topbar_hidden)`、`statusbar_update_status`、`page_back`
 - 锁屏/高温这类临时覆盖页只藏栏不覆盖状态，解锁/恢复后 `statusbar_restore` 还原。
+- **解锁回 Lua 应用页走 `statusbar_restore_app`，不看 `bar_saved_mode`**：应用页是裸 `lv_scr_load` 显示的（`notify_app_page_ready` 接管、应用重启后重新上报 ready 都不经过 `statusbar_compat`），期间 `bar_saved_mode` 可能已被别的页面写成 2，照着它恢复会把应用页本来显示着的整条栏恢复成隐藏。应用自己调过 `ui.hide_topbar()` 时（`lua_runtime` 里按 app_dir 记着）才保持隐藏。
+- `statusbar_reassert_app` 每秒自检：应用页连续两个 tick 都在前台、且应用没要求隐藏时，把被别的流程改坏的 compat 状态（含整条被藏）写回去；两个 tick 的门槛是为了避开锁屏/换页入场动画期间 `lv_screen_active()` 还停在旧应用页的窗口。
 
 ### 清理
 

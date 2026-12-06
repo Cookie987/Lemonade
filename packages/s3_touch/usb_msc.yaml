@@ -33,6 +33,9 @@ switch:
     sd_card: sd
     # 进入读卡器前先 abort_all()：让 Lua 应用在 SD 卡还在的时候收尾（关文件、清页面），
     # 而不是等文件系统消失后撞成「Lua 脚本错误」页。
+    # abort_all() 只是"请求停止"（协作式），所以 C++ 侧还会再走一道 SD 闸门
+    # （lua_runtime::storage_close()）：关掉 Lua 侧的文件系统调用、等正在 FATFS 里的
+    # 那个出来，然后才卸挂载。见 components/usb_msc/README.md 的「使用注意 2」。
     lua_runtime: lua
     # 退出读卡器模式后由这个开关决定 PHY 归谁：装回 usb_host 会把 PHY 拉回主机模式，
     # 而它可能是 OFF（USB-Serial-JTAG 串口/日志），所以退出时要按它的状态重放一次。

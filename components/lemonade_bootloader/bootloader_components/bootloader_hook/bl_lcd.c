@@ -5,14 +5,15 @@
 #include "esp_rom_sys.h"
 
 #include "bl_lcd.h"              // 必须在引脚宏定义之前/后正确配合
+#include "board_config.h"        // 由 components/board_config.py 从 YAML 生成
 #include "font8x16.h"
 
-// ================= LCD GPIO 引脚定义 =================
-#define LCD_CS_PIN       GPIO_NUM_6
-#define LCD_RST_PIN      GPIO_NUM_7
-#define LCD_DC_PIN       GPIO_NUM_15
-#define LCD_SCL_PIN      GPIO_NUM_18   // SCLK
-#define LCD_SDA_PIN      GPIO_NUM_17   // MOSI
+// ================= LCD GPIO 引脚定义（来自 YAML display / spi）=================
+#define LCD_CS_PIN       ((gpio_num_t)BOARD_LCD_PIN_CS)
+#define LCD_RST_PIN      ((gpio_num_t)BOARD_LCD_PIN_RST)
+#define LCD_DC_PIN       ((gpio_num_t)BOARD_LCD_PIN_DC)
+#define LCD_SCL_PIN      ((gpio_num_t)BOARD_LCD_PIN_SCL)
+#define LCD_SDA_PIN      ((gpio_num_t)BOARD_LCD_PIN_SDA)
 
 // ================= LCD GPIO 快速控制宏 =================
 #define LCD_CS(x)        gpio_ll_set_level(&GPIO, LCD_CS_PIN, x)
@@ -79,7 +80,7 @@ void bootloader_st7789v_init(void) {
     const uint8_t bb_data[] = {0x28};
     lcd_write_cmd_bytes(0xBB, bb_data, 1);
 
-    const uint8_t cmd3a_temp[] = {0x06};
+    const uint8_t cmd3a_temp[] = {0x06};  // 厂商序列里的中间值，最终 16bit 在下面重设
     lcd_write_cmd_bytes(0x3A, cmd3a_temp, 1);
 
     const uint8_t c0_data[] = {0x0C};
@@ -106,10 +107,10 @@ void bootloader_st7789v_init(void) {
     const uint8_t e1_data[] = {0xD0, 0x00, 0x02, 0x07, 0x0A, 0x28, 0x31, 0x54, 0x47, 0x0E, 0x1C, 0x17, 0x1B, 0x1E};
     lcd_write_cmd_bytes(0xE1, e1_data, 14);
 
-    const uint8_t colmod_data[] = {0x55};
+    const uint8_t colmod_data[] = {BOARD_LCD_COLMOD};
     lcd_write_cmd_bytes(0x3A, colmod_data, 1);
 
-    lcd_write_cmd(0x21);
+    lcd_write_cmd(BOARD_LCD_INVERT_CMD);
     esp_rom_delay_us(96 * 1000);
 
     lcd_write_cmd(0x11);
@@ -118,9 +119,9 @@ void bootloader_st7789v_init(void) {
     lcd_write_cmd(0x29);
     esp_rom_delay_us(10 * 1000);
 
-    lcd_write_cmd(0x21);
+    lcd_write_cmd(BOARD_LCD_INVERT_CMD);
 
-    const uint8_t madctl_data[] = {0xA0};
+    const uint8_t madctl_data[] = {BOARD_LCD_MADCTL};
     lcd_write_cmd_bytes(0x36, madctl_data, 1);
 
     esp_rom_delay_us(10 * 1000);

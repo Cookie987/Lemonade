@@ -23,6 +23,9 @@ namespace lua_runtime {
 void register_app_page(const std::string &, lv_obj_t *) {}
 void unregister_app_page(const std::string &) {}
 bool is_active_app_page() { return false; }
+bool is_app_page(lv_obj_t *) { return false; }
+bool app_page_topbar_hidden(lv_obj_t *) { return false; }
+bool active_app_topbar_hidden() { return false; }
 void register_lvgl_api(lua_State *, const std::string &) {}
 void cleanup_lvgl_api(lua_State *) {}
 void show_lua_error_on_app_page(const std::string &, const std::string &) {}
@@ -55,6 +58,11 @@ namespace lua_runtime {
 static const char *TAG = "lua_lvgl";
 static SemaphoreHandle_t g_page_lock = nullptr;
 static std::unordered_map<std::string, lv_obj_t *> g_app_pages;
+// 每个应用自己的“是否隐藏系统状态栏”意愿（ui.hide_topbar()/show_topbar()）。
+// 系统状态栏的显示模式（bar_saved_mode）是全局的，锁屏恢复时可能已经被别的页面改坏；
+// 解锁回到应用页时不能只看那个全局量，否则会把应用本来在显示的状态栏恢复成隐藏。
+// 这里按 app_dir 记录，切换应用/重建页面时各自独立。
+static std::unordered_map<std::string, bool> g_app_topbar_hidden;
 // Apps whose UI has finished building at least once. A ready app page is shown as soon as
 // its icon is tapped; a not-ready one is shown when the script reports ready (see
 // notify_app_page_ready) instead of showing a half-built page.
@@ -126,6 +134,9 @@ void register_app_page(const std::string &app_dir, lv_obj_t *page) {
   if (g_page_lock) xSemaphoreTake(g_page_lock, portMAX_DELAY);
   g_app_pages[app_dir] = page;
   g_app_ready.erase(app_dir);
+  // 新页面默认让系统状态栏显示（由 statusbar_compat 建立），应用想全屏会在启动时
+  // 自己再调一次 ui.hide_topbar()，这里不要继承旧的隐藏状态。
+  g_app_topbar_hidden.erase(app_dir);
   cancel_launch = g_requested_app == app_dir;
   if (g_page_lock) xSemaphoreGive(g_page_lock);
   if (cancel_launch) cancel_app_page_launch();
@@ -138,6 +149,7 @@ void unregister_app_page(const std::string &app_dir) {
   if (g_page_lock) xSemaphoreTake(g_page_lock, portMAX_DELAY);
   g_app_pages.erase(app_dir);
   g_app_ready.erase(app_dir);
+  g_app_topbar_hidden.erase(app_dir);
   cancel_launch = g_requested_app == app_dir;
   if (g_page_lock) xSemaphoreGive(g_page_lock);
   if (cancel_launch) cancel_app_page_launch();
@@ -306,6 +318,30 @@ static bool is_registered_app_page(lv_obj_t *page) {
 
 bool is_active_app_page() {
   return is_registered_app_page(lv_scr_act());
+}
+
+bool is_app_page(lv_obj_t *page) {
+  return is_registered_app_page(page);
+}
+
+bool app_page_topbar_hidden(lv_obj_t *page) {
+  if (page == nullptr) return false;
+  ensure_page_lock();
+  if (g_page_lock) xSemaphoreTake(g_page_lock, portMAX_DELAY);
+  bool hidden = false;
+  for (const auto &entry : g_app_pages) {
+    if (entry.second == page) {
+      auto it = g_app_topbar_hidden.find(entry.first);
+      if (it != g_app_topbar_hidden.end()) hidden = it->second;
+      break;
+    }
+  }
+  if (g_page_lock) xSemaphoreGive(g_page_lock);
+  return hidden;
+}
+
+bool active_app_topbar_hidden() {
+  return app_page_topbar_hidden(lv_screen_active());
 }
 
 static std::string dir_from_path(const std::string &path) {
@@ -1560,7 +1596,21 @@ static void set_notification_bar_timer(LuaNotificationBar *data, int delay_ms) {
   }
 }
 
+// 记录应用对系统状态栏的意愿：锁屏恢复（statusbar_restore_app）和每秒一次的
+// statusbar_reassert_app 都按它决定要不要把整条栏藏起来。必须在派发 LVGL 调用之前
+// 就记下来，否则恢复时可能读到旧状态。
+static void set_app_topbar_hidden_for_lua(lua_State *L, bool hidden) {
+  LuaLvglContext *ctx = get_lvgl_ctx(L);
+  if (ctx == nullptr || ctx->script_path.empty()) return;
+  const std::string app_dir = dir_from_path(ctx->script_path);
+  ensure_page_lock();
+  if (g_page_lock) xSemaphoreTake(g_page_lock, portMAX_DELAY);
+  g_app_topbar_hidden[app_dir] = hidden;
+  if (g_page_lock) xSemaphoreGive(g_page_lock);
+}
+
 static int l_ui_hide_topbar(lua_State *L) {
+  set_app_topbar_hidden_for_lua(L, true);
   lv_obj_t *app_page = get_app_page_from_lua(L);
   lvgl_call_void([app_page]() {
     lv_obj_t *bar = find_statusbar_root(get_ui_top_layer_for_page(app_page));
@@ -1570,6 +1620,7 @@ static int l_ui_hide_topbar(lua_State *L) {
 }
 
 static int l_ui_show_topbar(lua_State *L) {
+  set_app_topbar_hidden_for_lua(L, false);
   lv_obj_t *app_page = get_app_page_from_lua(L);
   lvgl_call_void([app_page]() {
     lv_obj_t *bar = find_statusbar_root(get_ui_top_layer_for_page(app_page));

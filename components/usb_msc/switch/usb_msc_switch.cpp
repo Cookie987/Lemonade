@@ -130,25 +130,41 @@ bool UsbMscSwitch::enter_msc_() {
     this->lua_runtime_->abort_all();
     if (!this->lua_runtime_->list_apps().empty()) {
       // A script that is still winding down cannot finish here: its LVGL cleanup is queued
-      // on the main loop, which is the one we are running on. Let the unmount go ahead - the
-      // remaining work does not touch the card.
+      // on the main loop, which is the one we are running on. Let the unmount go ahead -
+      // 它剩下的收尾工作由下面的 SD 闸门挡住，不会再碰文件系统。
       ESP_LOGD(TAG, "Lua apps still winding down, taking the card anyway");
     }
   }
 
-  // 3. Take the card over at block level; FATFS goes away with it.
-  sdmmc_card_t *card = this->sd_card_->prepare_raw_card();
-  if (card == nullptr) {
+  // 3. 关掉 Lua 侧的 SD 闸门。abort_all() 只是"请求停止"：脚本可能还在某个 fskv/fs
+  //    调用里（收尾时顺手存一下状态很常见），也可能正阻塞在 http 请求里，等它自己退出
+  //    是不能依赖的。闸门一关，新的 Lua 文件系统调用直接失败、不会进 FATFS；已经在里
+  //    面的那一个由 storage_close() 等它出来。以前没有这一步，卸挂载会把正在跑
+  //    f_unlink 的任务脚下的 diskio impl 抽走 —— 崩在 ff_disk_read()，EXCVADDR 0x8。
+  if (this->lua_runtime_ != nullptr && !this->lua_runtime_->storage_close(1500)) {
+    ESP_LOGW(TAG, "SD card is still in use (Lua script / app store / download) - not handing it over, try again");
     this->restore_host_();
     return false;
   }
 
-  // 4. Register the card as the MSC backend, then install the device stack.
+  // 4. Take the card over at block level; FATFS goes away with it.
+  sdmmc_card_t *card = this->sd_card_->prepare_raw_card();
+  if (card == nullptr) {
+    // 卡还在 FATFS 上（prepare_raw_card 自己重新挂回去了），闸门得重新打开。
+    if (this->lua_runtime_ != nullptr) this->lua_runtime_->storage_open();
+    this->restore_host_();
+    return false;
+  }
+  // 从这里开始卡不在固件这边了：闸门保持关闭，Lua 侧的文件系统调用会直接失败，而不是
+  // 撞到已经不在 VFS 里的 /sdcard。
+
+  // 5. Register the card as the MSC backend, then install the device stack.
   tinyusb_msc_sdmmc_config_t storage_config{card, nullptr, nullptr, {false, 4, 16 * 1024}};
   esp_err_t err = tinyusb_msc_storage_init_sdmmc(&storage_config);
   if (err != ESP_OK) {
     ESP_LOGE(TAG, "tinyusb_msc_storage_init_sdmmc failed: %s", esp_err_to_name(err));
     this->sd_card_->release_raw_card(card);
+    if (this->lua_runtime_ != nullptr) this->lua_runtime_->storage_open();
     this->restore_host_();
     return false;
   }
@@ -167,6 +183,7 @@ bool UsbMscSwitch::enter_msc_() {
     ESP_LOGE(TAG, "tinyusb_driver_install failed: %s", esp_err_to_name(err));
     tinyusb_msc_storage_deinit();
     this->sd_card_->release_raw_card(card);
+    if (this->lua_runtime_ != nullptr) this->lua_runtime_->storage_open();
     this->restore_host_();
     return false;
   }
@@ -193,6 +210,9 @@ void UsbMscSwitch::exit_msc_() {
   if (this->sd_card_ != nullptr)
     this->sd_card_->release_raw_card(this->raw_card_);
   this->raw_card_ = nullptr;
+
+  // 卡已经重新挂回 FATFS，Lua 侧的文件系统调用可以继续了。
+  if (this->lua_runtime_ != nullptr) this->lua_runtime_->storage_open();
 
   if (!this->restore_host_()) {
     this->status_set_error(LOG_STR("USB host restart failed"));

@@ -284,11 +284,14 @@ function M.paginate(chunk, max_lines, line_units, want_text)
     return text, used, line_count >= max_lines, line_count
 end
 
--- 32 位 FNV-1a。
+-- 32 位 FNV-1a，结果固定截到低 32 位。
+-- 必须显式截断：LUA_32BITS 下乘法会自动回绕，但 64 位整数构建下 hash 会一路涨到
+-- 64 位，页缓存用 string.pack("<I4", checksum) 存盘时会报 "unsigned overflow"，
+-- 缓存写不进去（load 时也永远对不上），表现就是每次点进书都重新排版。
 function M.hash32(text)
     local hash = 0x811C9DC5
     for index = 1, #text do
-        hash = (hash ~ text:byte(index)) * 0x01000193
+        hash = ((hash ~ text:byte(index)) * 0x01000193) & 0xFFFFFFFF
     end
     return hash
 end

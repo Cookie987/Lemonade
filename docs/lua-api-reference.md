@@ -151,6 +151,10 @@ local sys = require("sys")
 - `app.data_dir() -> string|nil`：确保数据目录存在。
 - `app.data_path(relative_path) -> string|nil`：返回私有数据路径。拒绝绝对路径和 `..`。
 - `app.mkdir([relative_path]) -> boolean`：创建私有数据目录或其子目录。
+- `app.free_space() -> number|nil`：返回私有目录所在卷（SD 卡）的剩余字节数，查询失败返回 `nil`。
+
+`app.free_space()` 是整卷剩余空间，不是应用配额（应用没有配额）。值超过 2 GiB 时
+会以浮点数返回（Lua 在 `LUA_32BITS` 下整数只有 32 位），只适合做量级判断。
 
 示例：
 
@@ -158,6 +162,11 @@ local sys = require("sys")
 local path = app.data_path("cache/result.json")
 if path then
     app.mkdir("cache")
+end
+
+local free = app.free_space()
+if free and free < 2 * 1024 * 1024 then
+    log.warn("app", "剩余空间不足 2MB")
 end
 ```
 
@@ -224,7 +233,7 @@ local status, headers, body = http.request(method, url, headers, body, opts, ca_
 - `opts.dst`：若设置，响应体写入文件，第三返回值为写入字节数。
 - `opts.debug`：打印调试日志。
 - `opts.ipv6`：使用 IPv6 地址类型。
-- `opts.callback(content_length, body_length, userdata)`：下载进度回调。
+- `opts.callback(content_length, body_length, userdata)`：下载进度回调。异步路径下也在 app 任务上执行（约 100 ms 节流），可以和 `dst` 同时用。
 - `opts.userdata`：传给进度回调。
 
 返回：
@@ -242,8 +251,9 @@ end)
 ```
 
 - **在协程里调用（例如 `sys.taskInit`）时是异步的**：请求交给常驻的 HTTP worker 池（每个 worker 20 KB PSRAM 栈，按需创建、最多 4 个，不随请求创建销毁），当前协程挂起；完成后 `rtos.receive` 恢复协程并把 `(status_code, headers, body_or_bytes)` 作为 `http.request` 的返回值。请求期间 LVGL、状态栏和其他协程继续运行。
-- 在 main chunk、定时器回调、LVGL 事件回调里调用（不可 yield）时仍是**阻塞**实现，保持旧行为。
-- 设置了 `opts.callback` / `opts.userdata`（进度回调）时走阻塞实现，因为进度回调需要 Lua 状态。
+- **进度回调可以和异步同时用**：worker 只把 `(content_length, body_length)` 写进 job 并发一条 `MSG_HTTP`，真正的 Lua 回调在 app 任务上执行，所以 `dst` + `callback` + 协程不会退化成阻塞实现。回调默认节流到约 100 ms 一次，首帧和传输完成那一拍一定上报。
+- `opts.callback` 报错不会中止传输，只记一次日志；阻塞路径（下面一条）里回调返回 `false` 仍会中止请求，保持旧行为。
+- 在 main chunk、定时器回调、LVGL 事件回调里调用（不可 yield）时仍是**阻塞**实现，期间本应用的定时器、`lv.poll_events` 和触摸回调都不会运行（只有该应用卡住，系统其他部分照常）。
 - 每个脚本最多同时 4 个异步请求，超出会立即返回 `-ESP_ERR_NO_MEM`；失败返回同样是 `negative_error_code, nil, nil`。worker 数也是 4，所以多个脚本同时请求时会排队执行（不会互相抢占名额）。
 - 应用被停止时会取消它未完成的异步请求；挂起（park）不会取消，恢复后继续投递结果。
 

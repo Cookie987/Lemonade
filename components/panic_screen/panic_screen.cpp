@@ -34,26 +34,32 @@
 #include "xtensa_context.h"
 #endif
 
+#include "board_config.h"
 #include "font8x16.h"
 
 // panic.c 里的辅助函数没有公开头文件，显式声明。
-extern "C" void esp_panic_handler_enable_rtc_wdt(uint32_t timeout_ms);
+// feed_wdts 会按需喂 TIMG/RTC WDT（TIMG 已被 panic 关掉，实际喂的是 RTC WDT）。
+extern "C" void esp_panic_handler_feed_wdts(void);
 
 namespace {
 
 // ---------------------------------------------------------------- 硬件参数
-// 与 packages/s3_touch_3.2/hardware.yaml 的 mipi_spi 配置保持一致。
+// 全部来自 board_config.h（由 components/board_config.py 从 YAML 生成），
+// 不再在这里硬编码：换板子只要改 hardware.yaml，panic_screen 自动跟随。
 
-constexpr gpio_num_t kPinCs = GPIO_NUM_6;
-constexpr gpio_num_t kPinRst = GPIO_NUM_7;
-constexpr gpio_num_t kPinDc = GPIO_NUM_15;
-constexpr gpio_num_t kPinScl = GPIO_NUM_18;  // SPI2 的 SCLK
-constexpr gpio_num_t kPinSda = GPIO_NUM_17;  // SPI2 的 MOSI
-constexpr gpio_num_t kPinBacklight = GPIO_NUM_8;
-constexpr gpio_num_t kPinKey = GPIO_NUM_39;  // home 键：按下为高（同 bootloader）
+constexpr gpio_num_t kPinCs = static_cast<gpio_num_t>(BOARD_LCD_PIN_CS);
+constexpr gpio_num_t kPinRst = static_cast<gpio_num_t>(BOARD_LCD_PIN_RST);
+constexpr gpio_num_t kPinDc = static_cast<gpio_num_t>(BOARD_LCD_PIN_DC);
+constexpr gpio_num_t kPinScl = static_cast<gpio_num_t>(BOARD_LCD_PIN_SCL);
+constexpr gpio_num_t kPinSda = static_cast<gpio_num_t>(BOARD_LCD_PIN_SDA);
+constexpr gpio_num_t kPinBacklight = static_cast<gpio_num_t>(BOARD_BACKLIGHT_PIN);
+constexpr gpio_num_t kPinKey = static_cast<gpio_num_t>(BOARD_KEY_PIN);
 
-constexpr uint16_t kWidth = 320;
-constexpr uint16_t kHeight = 240;
+constexpr uint16_t kWidth = BOARD_LCD_WIDTH;
+constexpr uint16_t kHeight = BOARD_LCD_HEIGHT;
+constexpr uint8_t kMadctl = BOARD_LCD_MADCTL;
+constexpr uint8_t kInvertCmd = BOARD_LCD_INVERT_CMD;
+constexpr uint8_t kColmod = BOARD_LCD_COLMOD;
 constexpr uint32_t kTimeoutS = 120;
 constexpr uint32_t kKeyHoldSamples = 15;  // 15 × 20ms = 300ms 去抖
 
@@ -150,7 +156,7 @@ void IRAM_ATTR lcd_cmd_data(uint8_t cmd, const uint8_t *data, uint8_t len) {
   }
 }
 
-// 设置绘图窗口（MADCTL=0xA0 时坐标空间是 320 × 240）
+// 设置绘图窗口（MADCTL 由 YAML 的 transform 决定，坐标空间见 kWidth × kHeight）
 void IRAM_ATTR lcd_window(uint16_t x, uint16_t y, uint16_t w, uint16_t h) {
   lcd_cmd(0x2A);
   lcd_data(x >> 8);
@@ -248,14 +254,14 @@ void IRAM_ATTR panel_init() {
   lcd_cmd(0x11);  // SLPOUT
   esp_rom_delay_us(120000);
 
-  const uint8_t colmod[] = {0x55};  // RGB565
+  const uint8_t colmod[] = {kColmod};
   lcd_cmd_data(0x3A, colmod, 1);
 
-  // swap_xy + mirror_y + RGB 顺序，和 hardware.yaml 的 transform / color_order 一致
-  const uint8_t madctl[] = {0xA0};
+  // transform / color_order 由 YAML 推出（见 components/board_config.py）
+  const uint8_t madctl[] = {kMadctl};
   lcd_cmd_data(0x36, madctl, 1);
 
-  lcd_cmd(0x21);  // INVON
+  lcd_cmd(kInvertCmd);  // INVON / INVOFF，由 invert_colors 决定
   lcd_cmd(0x13);  // NORON
   lcd_cmd(0x29);  // DISPON
   esp_rom_delay_us(20000);
@@ -406,11 +412,19 @@ void IRAM_ATTR render(const panic_info_t *info) {
 void IRAM_ATTR key_init() {
   esp_rom_gpio_pad_select_gpio(kPinKey);
   gpio_ll_input_enable(&GPIO, kPinKey);
-  gpio_ll_pullup_dis(&GPIO, kPinKey);
-  gpio_ll_pulldown_en(&GPIO, kPinKey);
+  // 按键极性来自 binary_sensor.home.pin.inverted：高有效时下拉、低有效时上拉。
+  if (BOARD_KEY_ACTIVE_LEVEL) {
+    gpio_ll_pullup_dis(&GPIO, kPinKey);
+    gpio_ll_pulldown_en(&GPIO, kPinKey);
+  } else {
+    gpio_ll_pulldown_dis(&GPIO, kPinKey);
+    gpio_ll_pullup_en(&GPIO, kPinKey);
+  }
 }
 
-inline bool IRAM_ATTR key_down() { return gpio_ll_get_level(&GPIO, kPinKey) != 0; }
+inline bool IRAM_ATTR key_down() {
+  return gpio_ll_get_level(&GPIO, kPinKey) == (BOARD_KEY_ACTIVE_LEVEL ? 1 : 0);
+}
 
 void IRAM_ATTR serve_forever() {
   uint32_t freq = static_cast<uint32_t>(esp_clk_cpu_freq());
@@ -424,6 +438,15 @@ void IRAM_ATTR serve_forever() {
   uint32_t hold = 0;
 
   for (;;) {
+    // IDF 进 panic 时已经把 RTC WDT 设成 10s，且 TIMG WDT 全部关闭。
+    // 这里持续喂狗，把 10s 变成"只要循环还活着就永不超时"。
+    //
+    // 注意：不要用 esp_panic_handler_enable_rtc_wdt() 把超时改大 ——
+    // 那个函数内部是 (timeout_ms * rtc_clk_slow_freq_get_hz() / 1000ULL)，
+    // 两个 uint32_t 先做 32 位乘法，120s × 150kHz 会溢出，实际超时变成 ~28s，
+    // 触发后整机复位、ACC 电源自锁丢失，表现为"倒计时没走完就掉电"。
+    esp_panic_handler_feed_wdts();
+
     const uint32_t now = esp_cpu_get_cycle_count();
     cycles += static_cast<uint32_t>(now - last);  // CCOUNT 约 17.9s 回绕一次
     last = now;
@@ -472,9 +495,8 @@ extern "C" bool IRAM_ATTR esphome_panic_hook(panic_info_t *info) {
   esp_rom_printf("\n[panic_screen] %s core=%d pc=0x%08x reason=%s\n", exception_name(type), info->core,
                  static_cast<unsigned>(crash_pc(info)), info->reason != nullptr ? info->reason : "-");
 
-  // IDF 进 panic 时把 RTC WDT 设成了 10s；不改的话 10 秒后自己就重启了，
-  // 画面根本停不住。这里放宽到超时时间 + 5s，兼作渲染循环卡死的兜底。
-  esp_panic_handler_enable_rtc_wdt((kTimeoutS + 5) * 1000);
+  // 注意：这里刻意不改 RTC WDT 的超时（原因见 serve_forever 里的注释）。
+  // IDF 已经把 RTC WDT 设成 10s 并关闭了 TIMG WDT，serve_forever 里持续喂狗即可。
 
   // 跳过 IDF 的默认收尾（打印 + 立刻重启），但保留重置原因的语义。
   esp_reset_reason_set_hint(ESP_RST_PANIC);

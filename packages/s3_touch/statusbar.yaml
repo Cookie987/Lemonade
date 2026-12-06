@@ -44,6 +44,13 @@ globals:
     type: int
     restore_value: no
     initial_value: '0'
+  # statusbar_reassert_app 用：应用页是否在上一个 tick 就已经在前台。
+  # 锁屏/换页的入场动画期间 lv_screen_active() 还停在旧的应用页上，只有连续两个
+  # tick 都在前台才说明它真的稳定显示着，可以放心修状态栏。
+  - id: bar_reassert_app_seen
+    type: bool
+    restore_value: no
+    initial_value: 'false'
 
 lvgl:
   style_definitions:
@@ -376,18 +383,57 @@ script:
             id(statusbar_enter)->execute(id(bar_saved_title), id(bar_saved_back), id(bar_saved_action));
           }
 
+  # 解锁后回到 Lua 应用页：按 compat 恢复，并且尊重应用自己的 hide_topbar。
+  # 不能直接用 statusbar_restore：应用页是裸 lv_scr_load 显示的（典型是
+  # notify_app_page_ready 接管、应用重启后重新上报 ready），那条路径不会走
+  # statusbar_compat，别的页面在后台调 statusbar_immersive/enter 就能把
+  # bar_saved_mode 改坏；照着它恢复会把应用页本来显示着的整条栏恢复成隐藏。
+  - id: statusbar_restore_app
+    parameters:
+      topbar_hidden: bool
+    then:
+      - lambda: |
+          // 先把保存状态修回 compat，后面的 statusbar_reassert_app 才有正确的标题
+          id(bar_saved_mode) = 1;
+          id(bar_saved_title) = id(bar_app_title);
+          id(bar_saved_back) = false;
+          id(bar_saved_action) = 0;
+          if (topbar_hidden) {
+            // 应用自己调过 ui.hide_topbar()（全屏绘制），保持隐藏
+            lv_obj_set_hidden(id(statusbar_root), true);
+            id(bar_back_available) = false;
+            id(bar_gesture_home) = true;
+          } else {
+            id(statusbar_compat)->execute(id(bar_app_title));
+          }
+
   # Lua 应用页在前台时，状态栏归 compat 模式独占：别的页面（消息页 tab 变化、
   # 商店/设置页 on_load 等）可能在后台调用 statusbar_enter/statusbar_title，
   # 把标题和动作按钮写到正在显示的应用页状态栏上。这里把 compat 状态写回去。
-  # 只在“应用页真的在屏幕上 + 状态栏可见”时动手，避免覆盖应用自己的 hide_topbar。
+  # 只在“应用页真的在屏幕上”时动手，避免覆盖应用自己的 hide_topbar。
   - id: statusbar_reassert_app
     then:
       - lambda: |
+          const bool app_page_active = esphome::lua_runtime::is_active_app_page();
+          // 必须连续两个 tick 都在应用页上才动手：锁屏/换页的入场动画期间
+          // lv_screen_active() 还停在旧的应用页上，这时写状态栏会把刚被
+          // statusbar_overlay_hide 藏起来的栏又画回锁屏/密码页上。
+          const bool stable_app_page = app_page_active && id(bar_reassert_app_seen);
+          id(bar_reassert_app_seen) = app_page_active;
+
           // 注意：这里不能用 bar_saved_mode 判断——被别的页面改写时它已经变成 0 了，
           // 那正是要修复的情形。bar_app_title 只有 statusbar_compat 会写。
           if (id(bar_app_title).empty()) return;
-          if (!esphome::lua_runtime::is_active_app_page()) return;
-          if (lv_obj_is_hidden(id(statusbar_root))) return;
+          if (!stable_app_page) return;
+          // 应用自己要求整条隐藏（ui.hide_topbar）时不要动
+          if (esphome::lua_runtime::active_app_topbar_hidden()) return;
+
+          if (lv_obj_is_hidden(id(statusbar_root))) {
+            // 应用页稳定在前台、应用也没要求隐藏，栏却被别的流程藏了（解锁恢复、
+            // 后台页面的 immersive 等）—— 直接把 compat 状态写回去。
+            id(statusbar_compat)->execute(id(bar_app_title));
+            return;
+          }
 
           const char *current = lv_label_get_text(id(lbl_topbar_title));
           if (current == nullptr || id(bar_app_title) != current) {

@@ -46,6 +46,8 @@ extern "C" int luaopen_http(lua_State *L);
 namespace esphome {
 namespace lua_runtime {
 
+const char *const LUA_STORAGE_UNAVAILABLE_ERROR = "Lua script aborted because the SD card is not available";
+
 static const char *TAG = "lua_runtime";
 static const uint32_t LUA_TASK_STACK = 20480;  // HTTPS/TLS + JSON needs headroom (was 8192)
 static const UBaseType_t LUA_TASK_PRIO = 1;
@@ -193,9 +195,55 @@ bool lua_abort_requested(lua_State *L) {
   return ctx->abort_requested || ctx->abort_generation != g_abort_generation;
 }
 
-static void lua_ota_hook(lua_State *L, lua_Debug *ar) {
+// ------------------------------------------------------------------ SD 卡闸门
+// 见 lua_runtime.h 的说明。一个互斥量同时承担两件事：串行化 Lua 侧的短文件系统
+// 调用，以及给 usb_msc 一个"现在没人在 FATFS 里"的确认点。
+static StaticSemaphore_t g_storage_lock_storage;
+static SemaphoreHandle_t g_storage_lock = xSemaphoreCreateMutexStatic(&g_storage_lock_storage);
+// 卡在电脑手里（读卡器模式）：Lua 侧的文件系统调用直接失败，绝不碰 FATFS。
+static volatile bool g_storage_closed = false;
+// 正在长时间占用 SD 的操作数（应用商店、下载落盘）。
+static volatile int g_storage_long_ops = 0;
+
+bool lua_storage_enter() {
+  if (g_storage_lock == nullptr) return true;
+  xSemaphoreTake(g_storage_lock, portMAX_DELAY);
+  if (g_storage_closed) {
+    xSemaphoreGive(g_storage_lock);
+    return false;
+  }
+  return true;  // 调用方持有锁，直到 lua_storage_leave()
+}
+
+void lua_storage_leave() {
+  if (g_storage_lock != nullptr) xSemaphoreGive(g_storage_lock);
+}
+
+bool lua_storage_is_available() { return !g_storage_closed; }
+
+bool lua_storage_long_begin() {
+  if (g_storage_lock == nullptr) return true;
+  xSemaphoreTake(g_storage_lock, portMAX_DELAY);
+  bool ok = !g_storage_closed;
+  if (ok) g_storage_long_ops++;
+  xSemaphoreGive(g_storage_lock);
+  return ok;
+}
+
+void lua_storage_long_end() {
+  if (g_storage_lock == nullptr) return;
+  xSemaphoreTake(g_storage_lock, portMAX_DELAY);
+  if (g_storage_long_ops > 0) g_storage_long_ops--;
+  xSemaphoreGive(g_storage_lock);
+}
+
+// 指令计数钩子（每 1000 条 VM 指令一次）是唯一能打断纯 Lua 死循环的地方：rtos.receive
+// 只能叫醒阻塞在 sys.wait 里的脚本。以前这里只调 lua_abort_if_ota()，只认 OTA 和
+// abort_all() 的 generation，不认单应用 stop_app() 置的 abort_requested —— 于是
+// "停止全部"对不调 sys.wait 的应用（长循环/纯计算）等于没生效。
+static void lua_abort_hook(lua_State *L, lua_Debug *ar) {
   (void) ar;
-  lua_abort_if_ota(L);
+  lua_abort_if_stopped(L);
 }
 
 static bool claim_run_path(const std::string &path) {
@@ -265,8 +313,11 @@ static const char *LIB_PACKAGES_ROOT = "/sdcard/opt";
 // 模块查找顺序：包根目录（require "foo" → /sdcard/opt/<id>/foo.lua）
 // 和包的 lib/ 子目录（require "foo" → /sdcard/opt/<id>/lib/foo.lua）。
 // 目录不存在或打开失败时返回空串（dirent 枚举失败只会少路径，不该让启动失败）。
+// 这段在 Lua 任务上跑，所以要走 SD 闸门：读卡器模式下拿不到就直接返回空串。
 static std::string build_lib_package_path() {
   std::string result;
+  StorageGuard storage;
+  if (!storage.ok()) return result;
   DIR *dirp = opendir(LIB_PACKAGES_ROOT);
   if (dirp == nullptr) return result;
   struct dirent *ent;
@@ -542,7 +593,8 @@ static int lua_delay_ms(lua_State *L) {
   int ms = (int) luaL_checkinteger(L, 1);
   if (ms < 0) ms = 0;
   while (ms > 0) {
-    lua_abort_if_ota(L);
+    // 单应用 stop_app() 也要能打断长 delay_ms（以前只认 OTA/abort_all）。
+    lua_abort_if_stopped(L);
     int slice = ms > 50 ? 50 : ms;
     vTaskDelay(pdMS_TO_TICKS(slice));
     ms -= slice;
@@ -748,6 +800,9 @@ static int rtos_receive(lua_State *L) {
         }
         break;
       }
+      // 队列空也投递一次：进度/完成通知可能因为队列满被丢弃，不能把协程的恢复
+      // 完全押在那条消息上。
+      lua_http_dispatch(L, ctx->path);
     }
   } else {
     int remaining = timeout;
@@ -765,6 +820,7 @@ static int rtos_receive(lua_State *L) {
         }
         break;
       }
+      lua_http_dispatch(L, ctx->path);
       remaining -= slice;
       if (remaining <= 0) {
         lua_pushinteger(L, -1);
@@ -1369,7 +1425,15 @@ static void register_base_api(lua_State *L, const std::string &script_path, LuaR
   lua_pushcfunction(L, lua_delay_ms);
   lua_setglobal(L, "delay_ms");
 }
-#endif
+
+#else  // LUA_RUNTIME_STUB
+// 没有 Lua 就没有 Lua 任务，也就没有并发：闸门永远开着。
+bool lua_storage_enter() { return true; }
+void lua_storage_leave() {}
+bool lua_storage_is_available() { return true; }
+bool lua_storage_long_begin() { return true; }
+void lua_storage_long_end() {}
+#endif  // LUA_RUNTIME_STUB
 
 void LuaRuntime::setup() {
 #ifndef LUA_RUNTIME_STUB
@@ -1586,6 +1650,46 @@ void LuaRuntime::abort_all() {
 #endif
 }
 
+bool LuaRuntime::storage_close(uint32_t timeout_ms) {
+#ifdef LUA_RUNTIME_STUB
+  (void) timeout_ms;
+  return true;
+#else
+  if (g_storage_lock == nullptr) return true;
+
+  // 先看有没有人在长时间占用（应用商店安装、下载落盘）：那些操作动辄几十秒，不能等。
+  xSemaphoreTake(g_storage_lock, portMAX_DELAY);
+  if (g_storage_long_ops > 0) {
+    xSemaphoreGive(g_storage_lock);
+    ESP_LOGW(TAG, "SD card is in use by a long operation (%d), not handing it over", g_storage_long_ops);
+    return false;
+  }
+  // 关闸门：之后进闸门的 Lua 调用直接失败，不会再有新的调用走进 FATFS。
+  g_storage_closed = true;
+  xSemaphoreGive(g_storage_lock);
+
+  // 闸门关之前已经在 FATFS 里的那一个要等它出来，否则卸挂载会把它脚下的 diskio 抽走。
+  if (xSemaphoreTake(g_storage_lock, pdMS_TO_TICKS(timeout_ms)) != pdTRUE) {
+    g_storage_closed = false;
+    ESP_LOGW(TAG, "Lua filesystem call still running after %u ms, not handing the card over", timeout_ms);
+    return false;
+  }
+  xSemaphoreGive(g_storage_lock);
+  ESP_LOGD(TAG, "SD gate closed, no Lua filesystem call in flight");
+  return true;
+#endif
+}
+
+void LuaRuntime::storage_open() {
+#ifndef LUA_RUNTIME_STUB
+  if (g_storage_lock == nullptr) return;
+  xSemaphoreTake(g_storage_lock, portMAX_DELAY);
+  g_storage_closed = false;
+  xSemaphoreGive(g_storage_lock);
+  ESP_LOGD(TAG, "SD gate open");
+#endif
+}
+
 // Reads the display name out of <dir>/manifest.json via the shared manifest parser.
 static std::string app_display_name(const std::string &dir) {
   static std::unordered_map<std::string, std::string> cache;
@@ -1696,6 +1800,12 @@ bool LuaRuntime::run_file(const std::string &path) {
     ESP_LOGW(TAG, "Skip Lua file while OTA is in progress: %s", path.c_str());
     return false;
   }
+  // 读卡器模式下 /sdcard 不归固件：manifest 读不到、应用目录也看不见，启动必然失败，
+  // 而且启动路径上就有 fopen，不能让它进 FATFS。
+  if (!lua_storage_is_available()) {
+    ESP_LOGW(TAG, "Skip Lua file while the SD card is handed to the PC: %s", path.c_str());
+    return false;
+  }
 
   // 应用私有数据/包名上下文来自 /sdcard/opt/<pkg>/ 前缀；不在该前缀下的脚本
   // （如 /sdcard/init.lua）没有 manifest，跳过校验。
@@ -1742,7 +1852,7 @@ bool LuaRuntime::run_file(const std::string &path) {
   ctx.abort_generation = g_abort_generation;
   register_base_api(L, path, this);
   set_package_path(L, path);
-  lua_sethook(L, lua_ota_hook, LUA_MASKCOUNT, 1000);
+  lua_sethook(L, lua_abort_hook, LUA_MASKCOUNT, 1000);
 
   int load_status = luaL_loadfilex(L, path.c_str(), nullptr);
   if (load_status != LUA_OK) {
@@ -1765,7 +1875,9 @@ bool LuaRuntime::run_file(const std::string &path) {
     // Lua prefixes the chunk/line (e.g. "lib/sys.lua:578: ..."), so compare substrings.
     bool expected_abort =
         error_message.find("Lua script aborted because runtime abort was requested") != std::string::npos ||
-        error_message.find("Lua script aborted because OTA is in progress") != std::string::npos;
+        error_message.find("Lua script aborted because OTA is in progress") != std::string::npos ||
+        // 读卡器模式：SD 卡被 usb_msc 拿走了，应用的文件系统调用全部失败，这是预期内的。
+        error_message.find(LUA_STORAGE_UNAVAILABLE_ERROR) != std::string::npos;
     if (expected_abort) {
       ESP_LOGI(TAG, "Lua script stopped: %s", path.c_str());
     } else {

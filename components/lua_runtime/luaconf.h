@@ -11,6 +11,17 @@
 #include <limits.h>
 #include <stddef.h>
 
+/*
+** picolibc 的 <limits.h> 在 C++ 模式下不导出 LLONG_MAX（gcc 的 limits.h 会先走
+** <limits>），而 lua_httplib.cpp 这类 C++ 绑定同样会包含 lua.h。GCC 一定有
+** __LONG_LONG_MAX__，用它补一份，让 64 位配置在 C 和 C++ 下看到同样的极限值。
+*/
+#if !defined(LLONG_MAX) && defined(__LONG_LONG_MAX__)
+#define LLONG_MAX	__LONG_LONG_MAX__
+#define LLONG_MIN	(-__LONG_LONG_MAX__ - 1)
+#define ULLONG_MAX	(__LONG_LONG_MAX__ * 2ULL + 1)
+#endif
+
 
 /*
 ** ===================================================================
@@ -137,8 +148,13 @@
 
 /*
 @@ LUA_32BITS enables Lua with 32-bit integers and 32-bit floats.
+
+本项目由 lua_runtime 组件控制宽度（yaml 的 force_32bit）：false 时组件用全局
+build flag 传 -DLUA_RUNTIME_64BIT；true 时走这里的默认值。-DLUA_32BITS 不再需要。
 */
+#if !defined(LUA_RUNTIME_64BIT)
 #define LUA_32BITS
+#endif
 
 
 /*

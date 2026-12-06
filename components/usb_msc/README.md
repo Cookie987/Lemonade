@@ -105,6 +105,29 @@ switch:
    所以进入读卡器模式时会先 `lua_runtime.abort_all()` 把所有 Lua 应用停掉 —— 让它们
    在文件系统还在的时候收尾（关文件、清自己的 LVGL 页面），而不是等卡消失后撞成
    「Lua 脚本错误」页，也减少半途写卡的概率。
+
+   但 `abort_all()` 只是**请求**停止（协作式：脚本在下一个 `rtos.receive` 边界或
+   每 1000 条 VM 指令的钩子上才退出），所以它后面必须再走一道**闸门**
+   （`lua_runtime::storage_close()`）：
+
+   ```
+   abort_all()                       // 请求所有脚本退出
+   storage_close(1500)               // 关闸门 + 等在 FATFS 里的那个调用出来
+   prepare_raw_card()                // 卸 FATFS、按块设备重新初始化
+   ```
+
+   * 闸门一关，Lua 侧的 `fskv.*` / `fs.*` / 下载落盘 / 启动脚本全部直接失败（抛
+     `Lua script aborted because the SD card is not available`，按"预期内的停止"
+     处理，不弹错误页），**不会再有调用走进 FATFS**。
+   * 闸门关之前已经在 FATFS 里的那一个由 `storage_close()` 等它出来。没有这一步时，
+     卸挂载会把正在跑 `f_unlink` 的任务脚下的 diskio impl 抽走（
+     `ff_diskio_unregister()` 把 `s_impl[pdrv]` 置空），崩在
+     `ff_disk_read()`，`EXCVADDR = 0x8` 就是 NULL + 8 处的 `read` 函数指针。
+   * 长时间占用 SD 的操作（应用商店安装/刷新、`http.request` 落盘）会声明自己
+     （`lua_storage_long_begin/end`），`storage_close()` 见到就直接拒绝切换：开关
+     留在 OFF，日志写 `SD card is still in use ... try again`，等它干完再开。
+   * 退出读卡器模式、卡重新挂回 FATFS 之后才 `storage_open()`。
+
 3. **那个口这时没有日志**。要看日志走 WiFi：API / Dashboard / MQTT（本工程
    `logger.on_message` 已经把日志发到 `logs/<mac>`），或者引一根 UART0 调试线。
    USB-Serial-JTAG 驱动不卸载也没事：`usb_serial_jtag_vfs.c` 的写路径是 fail-fast
@@ -139,9 +162,10 @@ switch:
 
 * `get_setup_priority()` = `setup_priority::HARDWARE`（排在 `usb_host` 的 BUS 和
   `usb_uart` client 的 IO 之后，保证切换时两个栈都已经在跑）。
-* `enter_msc_()` / `exit_msc_()` 的每一步失败都会**回滚**到上一步的状态
-  （例如 MSC 装不上就把卡还给 FATFS、再把主机栈拉起来），开关状态与真实状态
-  不会不一致。
+* `enter_msc_()` 的次序是「停主机栈 → `lua_runtime.abort_all()` →
+  `lua_runtime.storage_close()` → `prepare_raw_card()` → MSC 装栈」，任何一步失败
+  都把闸门、FATFS、主机栈按相反顺序还原（`storage_open()` / `release_raw_card()` /
+  `restore_host_()`），开关状态与真实状态不会不一致。
 * 设备身份：VID/PID = `0x303A/0x4002`（esp_tinyusb 给 MSC 的默认 PID），
   产品串 `LemonadeOS SD Card`，序列号取芯片 MAC。配置描述符由 esp_tinyusb 按
   `CONFIG_TINYUSB_MSC_ENABLED` 生成（单 MSC 接口，bulk EP 64 字节）。
@@ -160,8 +184,10 @@ switch:
 | 现象 | 看什么 |
 | --- | --- |
 | 开关自己跳回 OFF | 日志 `usb_msc` 标签：多半是 `usb_host` 停不下来（设备还插着）或 `tinyusb_driver_install` 失败 |
+| 开关自己跳回 OFF，日志有 `SD card is still in use` | 应用商店在装/刷新，或者有 `http.request` 正在往卡上写文件。等它结束再开；`Lua filesystem call still running after 1500 ms` 则是某个 Lua 任务卡在文件系统调用里超过 1.5 s（大文件拷贝之类） |
 | 一翻开关就整机重启，backtrace 里有 `hub_uninstall` / `hcd_port_deinit` | `USBHost::shutdown()` 忘了在 uninstall 前 `usb_host_device_free_all()`：`usbh` 残留 device 占着 EP0 pipe，`hcd_port_deinit()` 变 `ESP_ERROR_CHECK` abort。fork 已修（见上），换固件即可 |
 | 一翻开关就重启，backtrace 里有 `lv_obj_is_in_widget_tree` / `cleanup_lvgl_api` / `lv_obj_is_valid` | Lua 运行时的 `LuaEventCb::obj` 是野指针：控件早就删了，但 DELETE 消息没被消费（应用被杀、队列满、handler 已 unref），teardown 里再拿它做 `lv_obj_is_valid()`。已在 `lua_lvgl.cpp` 的 `lua_event_trampoline()` 修：收到 `LV_EVENT_DELETE` 先清 `obj`/`dsc`，再走原来的提前返回 |
+| 切进读卡器模式后重启，backtrace 里有 `ff_disk_read` / `f_unlink` / `vfs_fat_unlink` / `l_fskv_get` | FATFS 在某个 Lua 任务还在里面时被卸掉了。见上面「使用注意 2」的闸门（`lua_runtime::storage_close()`）；老固件没有这一步 |
 | PC 上没出现 U 盘 | 先确认切成功后 `usb_msc: USB card reader active`；再确认线是数据线、口是那个 Type-C |
 | 出现了但显示"需要格式化" | 卡上没有 FAT 分区（比如整卡被写成 ext4）；本组件不改分区表，也不格式化 |
 | 写入后文件丢失/卡损坏 | 没安全弹出就拔线；或者卡本身接触不良（4-bit 下 D1/D2/D3 虚焊会读写出错） |

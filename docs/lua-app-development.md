@@ -246,7 +246,7 @@ sys.run()
 /sdcard/var/opt/<app_id>/data
 ```
 
-可通过 `app.data_path("file.txt")` 获取应用私有路径。简单键值存储使用 `fskv`，底层文件为：
+可通过 `app.data_path("file.txt")` 获取应用私有路径，`app.free_space()` 查询私有目录所在卷的剩余字节数（SD 卡不可用时返回 `nil`）。简单键值存储使用 `fskv`，底层文件为：
 
 ```text
 /sdcard/var/opt/<app_id>/fskv.json
@@ -285,8 +285,21 @@ end)
 `status` 为负数时表示底层错误码；非 2xx 仍会返回 HTTP 状态码。
 
 - 在协程里（`sys.taskInit`、`sys.taskInitEx`）调用时：请求跑在独立 HTTP worker 上，当前协程挂起，完成后自动恢复并把 `(status, headers, body)` 作为返回值；不需要手动加锁。
-- 在 main chunk、`sys.timerStart` 回调、LVGL 事件回调里直接调用时仍是**阻塞**的（保持旧行为）。
-- 设置了 `opts.callback` / `opts.userdata`（进度回调）时走阻塞实现。
+- 在 main chunk、`sys.timerStart` 回调、LVGL 事件回调里直接调用时仍是**阻塞**的（保持旧行为）——期间这个应用的定时器、`lv.poll_events` 和触摸回调都会停，别在这些地方发大请求。
+- 进度回调（`opts.callback`）可以和异步共存：回调在 app 任务上执行，默认约 100 ms 一次，首帧和结束那一拍必到。下载+进度条可以这样写：
+
+```lua
+sys.taskInit(function()
+    local status, headers, written = http.request("GET", url, nil, nil, {
+        dst = app.data_path("cache/book.txt"),
+        callback = function(total, got)
+            -- total 可能是 0（chunked 响应），那只能显示已下载字节数
+            log.info("dl", got, "/", total)
+        end,
+    })
+end)
+```
+
 - 每个脚本最多同时 4 个异步请求；应用停止时会自动取消未完成的请求。
 
 ## 时间与日期

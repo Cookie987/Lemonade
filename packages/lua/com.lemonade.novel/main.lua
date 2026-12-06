@@ -407,7 +407,7 @@ local function save_page_cache(book_path, size, checksum, pages)
         return
     end
 
-    local ok = pcall(function()
+    local ok, err = pcall(function()
         local chunks = {
             string.pack("<I4I4I4I4", CACHE_MAGIC, size, checksum, #pages),
         }
@@ -418,7 +418,8 @@ local function save_page_cache(book_path, size, checksum, pages)
     end)
     file:close()
     if not ok then
-        log.warn("novel", "failed to write page cache")
+        -- 带上原因：缓存写失败会让每次打开书都重新排版，静默失败很难查。
+        log.warn("novel", "failed to write page cache: " .. tostring(err))
     end
 end
 

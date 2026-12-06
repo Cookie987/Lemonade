@@ -150,6 +150,13 @@ globals:
     type: int
     restore_value: no
     initial_value: '0'
+  # 消息页当前 tab（0 联系人 / 1 广场 / 2 设置），只记录“用户在消息页上真正选过的”那个。
+  # LVGL 的 tabview 是按内容容器的滚动位置反推当前 tab 的，消息页在后台被滚动过时
+  # （典型是进 Lua 应用再返回）会跳到别的 tab，所以进页面时按这里记的意图恢复。
+  - id: message_tab_index
+    type: uint8_t
+    restore_value: no
+    initial_value: '0'
 
 switch:
   - platform: lvgl
@@ -536,6 +543,8 @@ script:
           lv_obj_set_hidden(id(tabview_message), false);
           lv_obj_move_foreground(id(tabview_message));
           lv_tabview_set_act(tabview_message, 0, LV_ANIM_OFF);
+          // 关掉聊天后固定回联系人 tab，同时把记录的用户意图一起归零
+          id(message_tab_index) = 0;
           id(current_contact_uid).clear();
           lemonade::chat().close_private();
           id(keyboard_message_hide)->execute();
