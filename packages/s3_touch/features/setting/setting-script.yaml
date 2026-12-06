@@ -985,6 +985,17 @@ script:
           lv_label_set_text(id(lbl_lua_internal_hint), buf);
 
           auto apps = id(lua).list_apps();
+          // 备用密码模式：白名单之外的应用不出现在运行列表里
+          if (lemonade::home().restricted()) {
+            apps.erase(std::remove_if(apps.begin(), apps.end(),
+                                      [](const esphome::lua_runtime::LuaAppInfo &app) {
+                                        const size_t slash = app.dir.find_last_of('/');
+                                        const std::string pkg =
+                                            slash == std::string::npos ? app.dir : app.dir.substr(slash + 1);
+                                        return !lemonade::home().visible(pkg, app.name);
+                                      }),
+                       apps.end());
+          }
           snprintf(buf, sizeof(buf), "运行中的应用 · %u 个", (unsigned) apps.size());
           lv_label_set_text(id(lbl_lua_apps_group), buf);
 
@@ -1168,6 +1179,20 @@ script:
               installed.emplace_back(name, std::string(disp) + (version.empty() ? "" : "  v" + version));
             }
             closedir(dirp);
+          }
+
+          // 备用密码模式：白名单之外的应用不出现在应用管理列表里
+          if (lemonade::home().restricted()) {
+            installed.erase(
+                std::remove_if(installed.begin(), installed.end(),
+                               [](const std::pair<std::string, std::string> &item) {
+                                 const std::string &label = item.second;
+                                 const size_t version_at = label.find("  v");
+                                 const std::string name =
+                                     version_at == std::string::npos ? label : label.substr(0, version_at);
+                                 return !lemonade::home().visible(item.first, name);
+                               }),
+                installed.end());
           }
 
           // 签名以条数开头，空串仅用于强制重绘（同 render_lua_apps_page 的约定）

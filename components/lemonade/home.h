@@ -19,6 +19,11 @@ namespace lemonade {
 // 包名 -> 页面 id（lv_page_xxx，'.' 换成 '_'）
 std::string page_id_for(const std::string &pkg);
 
+// 受限桌面（输入「备用密码」解锁后）的白名单：设置、时钟、天气、词典、日历、
+// 计算器、百词斩。id 优先；商店应用的包名不受固件控制（比如百词斩），所以再按
+// 显示名兜底。返回 true 表示这个应用在受限桌面上仍然显示。
+bool app_allowed_when_restricted(const std::string &id, const std::string &title = "");
+
 // 扫描结果：只是给 YAML 建图标用的临时数据，路径都按需拼，不再存 8 份 std::string。
 struct ScannedApp {
   std::string id;
@@ -50,6 +55,12 @@ class Home {
   const std::string &app_dir() const { return this->app_dir_; }
   size_t max_icons() const { return this->max_icons_; }
   int grid_cols() const { return this->grid_cols_; }
+
+  // 受限桌面（备用密码）开关：打开后桌面/应用列表只保留白名单应用。
+  void set_restricted(bool restricted) { this->restricted_ = restricted; }
+  bool restricted() const { return this->restricted_; }
+  // 当前模式下该应用是否应该显示（组件只管模型，LVGL 的隐藏由 YAML 侧做）。
+  bool visible(const std::string &id, const std::string &title = "") const;
 
   void reset();
   // 扫描 app_dir 下的每个应用目录，返回能上桌面的应用（已按目录顺序）。
@@ -91,6 +102,7 @@ class Home {
   std::vector<HomeApp> apps_;
   std::vector<Slot> layout_;
   bool layout_loaded_{false};
+  bool restricted_{false};
 };
 
 Home &home();

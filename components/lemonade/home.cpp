@@ -80,6 +80,37 @@ std::string page_id_for(const std::string &pkg) {
   return page_id;
 }
 
+bool app_allowed_when_restricted(const std::string &id, const std::string &title) {
+  // 内置应用（设置/时钟/天气）用固定 id；词典、日历、计算器是仓库里的 Lua 应用。
+  static const char *const kAllowedIds[] = {
+      "settings",              // 设置
+      "timer",                 // 时钟（计时器/秒表）
+      "weather",               // 天气
+      "com.lemonade.clock",    // 商店里的时钟（预留）
+      "com.lemonade.dictionary",
+      "com.lemonade.calendar",
+      "com.lemonade.calculator",
+      "com.jiongji.lemonade.card",  // 百词斩
+  };
+  for (const char *allowed : kAllowedIds) {
+    if (id == allowed) return true;
+  }
+
+  // 商店应用无法在固件里枚举包名（百词斩只给了 id，时钟可能来自商店），
+  // 所以再按显示名兜底。只认白名单里的名字，不改变“其余全部隐藏”的规则。
+  static const char *const kAllowedTitles[] = {
+      "设置", "时钟", "秒表", "计时器", "天气", "词典", "日历", "计算器", "百词斩",
+  };
+  for (const char *allowed : kAllowedTitles) {
+    if (!title.empty() && title.find(allowed) != std::string::npos) return true;
+  }
+  return false;
+}
+
+bool Home::visible(const std::string &id, const std::string &title) const {
+  return !this->restricted_ || app_allowed_when_restricted(id, title);
+}
+
 std::vector<ScannedApp> Home::scan(const std::string &platform) const {
   std::vector<ScannedApp> found;
   DIR *dirp = opendir(this->app_dir_.c_str());

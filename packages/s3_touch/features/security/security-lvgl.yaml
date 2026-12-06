@@ -96,142 +96,186 @@ lvgl:
             width: 320
             height: 240
             styles: [setting_page]
+        # 五行卡片在 218px 里放不下：卡片放进纵向滚动容器，底部「立即锁屏」
+        # 固定在页面上，始终可见（同 Lua Apps 页的滚动做法）。
         - obj:
-            x: 8
-            y: 26
-            width: 304
-            height: 176
-            styles: [setting_card]
+            x: 0
+            y: 22
+            width: 320
+            height: 186
+            pad_all: 0
+            border_width: 0
+            bg_opa: TRANSP
+            scroll_dir: VER
+            scrollbar_mode: AUTO
             widgets:
               - obj:
-                  styles: [setting_row]
-                  x: 0
-                  y: 0
-                  border_side: BOTTOM
-                  border_width: 1
-                  border_color: 0xedeff2
+                  x: 8
+                  y: 8
+                  width: 304
+                  height: 220
+                  styles: [setting_card]
                   widgets:
-                    - label:
-                        styles: [setting_title]
-                        align: LEFT_MID
-                        x: 14
-                        text: "锁屏方式"
-                    - dropdown:
-                        id: dropdown_security_lock_type
-                        align: RIGHT_MID
-                        x: -12
-                        width: 130
-                        height: 32
-                        symbol: "\uF107"
-                        text_font: chinese_font14
-                        options:
-                          - 关闭
-                          - 数字密码
-                          - 九点连线
-                        on_click:
-                          then:
-                            - script.execute: security_register_activity
-                        on_change:
-                          then:
-                            - script.execute: security_apply_lock_type_dropdown
-              - obj:
-                  styles: [setting_row]
-                  x: 0
-                  y: 44
-                  border_side: BOTTOM
-                  border_width: 1
-                  border_color: 0xedeff2
-                  widgets:
-                    - label:
-                        styles: [setting_title]
-                        align: LEFT_MID
-                        x: 14
-                        text: "锁屏密码"
-                    - button:
-                        id: btn_security_change_password
-                        align: RIGHT_MID
-                        x: -12
-                        width: 130
-                        height: 30
-                        styles: [setting_secondary_btn]
-                        on_click:
-                          then:
-                            - script.execute: security_register_activity
-                            - script.execute: security_open_password_editor
+                    - obj:
+                        styles: [setting_row]
+                        x: 0
+                        y: 0
+                        border_side: BOTTOM
+                        border_width: 1
+                        border_color: 0xedeff2
                         widgets:
                           - label:
-                              id: lbl_security_password_action
-                              align: CENTER
                               styles: [setting_title]
-                              text: "设置密码"
-              - obj:
-                  styles: [setting_row]
-                  x: 0
-                  y: 88
-                  border_side: BOTTOM
-                  border_width: 1
-                  border_color: 0xedeff2
-                  widgets:
-                    - label:
-                        styles: [setting_title]
-                        align: LEFT_MID
-                        x: 14
-                        text: "息屏后锁定"
-                    - dropdown:
-                        id: dropdown_security_auto_lock
-                        align: RIGHT_MID
-                        x: -12
-                        width: 130
-                        height: 32
-                        symbol: "\uF107"
-                        text_font: chinese_font14
-                        options:
-                          - 立即
-                          - 永不
-                          - 15 秒
-                          - 30 秒
-                          - 1 分钟
-                          - 2 分钟
-                          - 5 分钟
-                          - 10 分钟
-                        on_click:
-                          then:
-                            - script.execute: security_register_activity
-                        on_change:
-                          then:
-                            - script.execute: security_apply_auto_lock_dropdown
-              - obj:
-                  styles: [setting_row]
-                  x: 0
-                  y: 132
-                  widgets:
-                    - label:
-                        styles: [setting_title]
-                        align: LEFT_MID
-                        x: 14
-                        text: "自动息屏"
-                    - dropdown:
-                        id: dropdown_security_auto_sleep
-                        align: RIGHT_MID
-                        x: -12
-                        width: 130
-                        height: 32
-                        symbol: "\uF107"
-                        text_font: chinese_font14
-                        options:
-                          - 永不
-                          - 15 秒
-                          - 30 秒
-                          - 1 分钟
-                          - 2 分钟
-                          - 5 分钟
-                          - 10 分钟
-                        on_click:
-                          then:
-                            - script.execute: security_register_activity
-                        on_change:
-                          then:
-                            - script.execute: security_apply_auto_sleep_dropdown
+                              align: LEFT_MID
+                              x: 14
+                              text: "锁屏方式"
+                          - dropdown:
+                              id: dropdown_security_lock_type
+                              align: RIGHT_MID
+                              x: -12
+                              width: 130
+                              height: 32
+                              symbol: "\uF107"
+                              text_font: chinese_font14
+                              options:
+                                - 关闭
+                                - 数字密码
+                                - 九点连线
+                              on_click:
+                                then:
+                                  - script.execute: security_register_activity
+                              on_change:
+                                then:
+                                  - script.execute: security_apply_lock_type_dropdown
+                    - obj:
+                        styles: [setting_row]
+                        x: 0
+                        y: 44
+                        border_side: BOTTOM
+                        border_width: 1
+                        border_color: 0xedeff2
+                        widgets:
+                          - label:
+                              styles: [setting_title]
+                              align: LEFT_MID
+                              x: 14
+                              text: "锁屏密码"
+                          - button:
+                              id: btn_security_change_password
+                              align: RIGHT_MID
+                              x: -12
+                              width: 130
+                              height: 30
+                              styles: [setting_secondary_btn]
+                              on_click:
+                                then:
+                                  - script.execute: security_register_activity
+                                  - script.execute: security_open_password_editor
+                              widgets:
+                                - label:
+                                    id: lbl_security_password_action
+                                    align: CENTER
+                                    styles: [setting_title]
+                                    text: "设置密码"
+                    # 备用密码：只做解锁用。文案里不出现“胁迫密码”之类的字眼。
+                    - obj:
+                        styles: [setting_row]
+                        x: 0
+                        y: 88
+                        border_side: BOTTOM
+                        border_width: 1
+                        border_color: 0xedeff2
+                        widgets:
+                          - label:
+                              styles: [setting_title]
+                              align: LEFT_MID
+                              x: 14
+                              text: "备用密码"
+                          - button:
+                              id: btn_security_duress_password
+                              align: RIGHT_MID
+                              x: -12
+                              width: 130
+                              height: 30
+                              styles: [setting_secondary_btn]
+                              on_click:
+                                then:
+                                  - script.execute: security_register_activity
+                                  - script.execute: security_open_duress_editor
+                              widgets:
+                                - label:
+                                    id: lbl_security_duress_action
+                                    align: CENTER
+                                    styles: [setting_title]
+                                    text: "设置"
+                    - obj:
+                        styles: [setting_row]
+                        x: 0
+                        y: 132
+                        border_side: BOTTOM
+                        border_width: 1
+                        border_color: 0xedeff2
+                        widgets:
+                          - label:
+                              styles: [setting_title]
+                              align: LEFT_MID
+                              x: 14
+                              text: "息屏后锁定"
+                          - dropdown:
+                              id: dropdown_security_auto_lock
+                              align: RIGHT_MID
+                              x: -12
+                              width: 130
+                              height: 32
+                              symbol: "\uF107"
+                              text_font: chinese_font14
+                              options:
+                                - 立即
+                                - 永不
+                                - 15 秒
+                                - 30 秒
+                                - 1 分钟
+                                - 2 分钟
+                                - 5 分钟
+                                - 10 分钟
+                              on_click:
+                                then:
+                                  - script.execute: security_register_activity
+                              on_change:
+                                then:
+                                  - script.execute: security_apply_auto_lock_dropdown
+                    - obj:
+                        styles: [setting_row]
+                        x: 0
+                        y: 176
+                        widgets:
+                          - label:
+                              styles: [setting_title]
+                              align: LEFT_MID
+                              x: 14
+                              text: "自动息屏"
+                          - dropdown:
+                              id: dropdown_security_auto_sleep
+                              align: RIGHT_MID
+                              x: -12
+                              width: 130
+                              height: 32
+                              symbol: "\uF107"
+                              text_font: chinese_font14
+                              options:
+                                - 永不
+                                - 15 秒
+                                - 30 秒
+                                - 1 分钟
+                                - 2 分钟
+                                - 5 分钟
+                                - 10 分钟
+                              on_click:
+                                then:
+                                  - script.execute: security_register_activity
+                              on_change:
+                                then:
+                                  - script.execute: security_apply_auto_sleep_dropdown
         - button:
             id: btn_security_lock_now
             x: 8
@@ -654,7 +698,10 @@ lvgl:
 
                     if (id(security_flow_mode) != 4 &&
                         id(security_flow_mode) != 5 &&
-                        id(security_flow_mode) != 6) {
+                        id(security_flow_mode) != 6 &&
+                        id(security_flow_mode) != 9 &&
+                        id(security_flow_mode) != 10 &&
+                        id(security_flow_mode) != 12) {
                       return;
                     }
 

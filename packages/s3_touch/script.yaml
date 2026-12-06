@@ -735,6 +735,12 @@ script:
       - lvgl.resume:
           lvgl_id: lvgl_1
       - lambda: |
+          // 备用密码模式：不再弹任何通知（进入桌面时旧通知已经清掉）。
+          // 后面的步骤（延时关闭/息屏暂停）不受影响。
+          if (lemonade::home().restricted()) {
+            return;
+          }
+
           lv_obj_t * screen = lv_disp_get_layer_top(lvgl_1->get_disp());
           lv_obj_t * target_bar = nullptr;
           void * const NOTIFICATION_OPEN = reinterpret_cast<void *>(0xDEAD);
@@ -949,6 +955,55 @@ script:
           }
           else{
             ESP_LOGW("Notification", "No matching notification found.");
+          }
+
+  # 关闭全部通知条（进入备用密码模式时用）：只删通知条，不碰 top_layer 里
+  # 手势箭头等其它控件。新通知由 show_notification 在受限模式下直接丢弃。
+  - id: close_all_notifications
+    mode: restart
+    then:
+      - lambda: |
+          lv_obj_t *screen = lv_disp_get_layer_top(lvgl_1->get_disp());
+          if (screen == nullptr) return;
+
+          void * const NOTIFICATION_OPEN = reinterpret_cast<void *>(0xDEAD);
+          void * const NOTIFICATION_CLOSING = reinterpret_cast<void *>(0xBEEF);
+          void * const NOTIFICATION_DELETED = reinterpret_cast<void *>(0xC0DE);
+
+          // 倒序删除，避免下标在遍历中变化
+          for (int32_t i = (int32_t) lv_obj_get_child_cnt(screen) - 1; i >= 0; i--) {
+            lv_obj_t *child = lv_obj_get_child(screen, (uint32_t) i);
+            if (child == nullptr) continue;
+            void *flag = lv_obj_get_user_data(child);
+            if (flag != NOTIFICATION_OPEN && flag != NOTIFICATION_CLOSING &&
+                flag != NOTIFICATION_DELETED) {
+              continue;
+            }
+            // 先停掉滑出动画：ready 回调里还会碰这个对象
+            lv_anim_del(child, (lv_anim_exec_xcb_t) lv_obj_set_y);
+            lv_obj_del(child);
+          }
+          id(notification_amount) = 0;
+
+  # 桌面图标过滤：备用密码模式下只显示白名单应用，其余图标隐藏（不重建、不挪位）。
+  # 每个应用图标在创建时把白名单判定写进 user_data（1=保留，2=受限模式隐藏），
+  # 内置图标在 init_main_screen 里按同样约定打标；这里只按当前模式切换 hidden。
+  - id: main_screen_apply_app_filter
+    mode: restart
+    then:
+      - lambda: |
+          lv_obj_t *tile = id(tile_appcenter);
+          if (tile == nullptr) return;
+
+          const bool restricted = lemonade::home().restricted();
+          const uint32_t count = lv_obj_get_child_cnt(tile);
+          for (uint32_t i = 0; i < count; i++) {
+            lv_obj_t *icon = lv_obj_get_child(tile, i);
+            if (icon == nullptr) continue;
+            void *flag = lv_obj_get_user_data(icon);
+            // 1/2 是我们打的标记；别的控件（分隔线之类）不动
+            if (flag != (void *) 1 && flag != (void *) 2) continue;
+            lv_obj_set_hidden(icon, restricted && flag == (void *) 2);
           }
 
   - id: init_main_screen
@@ -1196,6 +1251,18 @@ script:
             icons[2] = {"message", "信息", id(img_message_app), nullptr, 0, 0};
             icons[3] = {"weather", "天气", id(img_weather_app), nullptr, 0, 0};
             icons[4] = {"appstore", "应用商店", id(img_app_store_app), nullptr, 0, 0};
+            // 受限桌面标记（user_data）：1=备用密码模式下仍显示，2=该模式下隐藏。
+            // 隐藏由 main_screen_apply_app_filter 按 lemonade::home().restricted() 切换。
+            auto mark_builtin_icon = [](lv_obj_t *obj, bool allowed_in_restricted) {
+              if (obj != nullptr) {
+                lv_obj_set_user_data(obj, (void *) (allowed_in_restricted ? 1 : 2));
+              }
+            };
+            mark_builtin_icon(id(img_settings_app), true);
+            mark_builtin_icon(id(img_timer_app), true);
+            mark_builtin_icon(id(img_weather_app), true);
+            mark_builtin_icon(id(img_message_app), false);
+            mark_builtin_icon(id(img_app_store_app), false);
             if (id(img_message_app) != nullptr && id(message_unread_messages_amount_indicator) != nullptr) {
               lv_obj_set_parent(id(message_unread_messages_amount_indicator), id(img_message_app));
               lv_obj_align(id(message_unread_messages_amount_indicator), LV_ALIGN_TOP_RIGHT, -4, 4);
@@ -1228,6 +1295,14 @@ script:
 
                 lv_obj_t *img = lv_img_create(tile);
                 lv_obj_set_size(img, 96, 96);
+                // 受限桌面的白名单标记（1=保留，2=备用密码模式下隐藏）。建出来就按
+                // 当前模式设好 hidden：后台刷新重建图标时不会先闪一下隐藏应用。
+                const bool allowed_in_restricted =
+                    lemonade::app_allowed_when_restricted(app.id, app.title);
+                lv_obj_set_user_data(img, (void *) (allowed_in_restricted ? 1 : 2));
+                if (lemonade::home().restricted() && !allowed_in_restricted) {
+                  lv_obj_set_hidden(img, true);
+                }
                 if (auto *runtime_icon = lemonade::media::icon(app.icon_path().c_str(), 96, 96)) {
                   lv_img_set_src(img, runtime_icon);
                 } else {
@@ -1249,6 +1324,8 @@ script:
             };
 
             // 桌面模型：内置图标 + 扫描结果
+            // 备用密码模式在重启后仍生效：先把恢复出来的模式同步进主页模型。
+            lemonade::home().set_restricted(id(security_duress_active));
             lemonade::home().reset();
             for (size_t i = 0; i < BASE_ICONS; i++) {
               lemonade::ScannedApp builtin;
@@ -1556,3 +1633,4 @@ script:
                 }
               }, LV_EVENT_ALL, &refresh_ctx);
             }
+      - script.execute: main_screen_apply_app_filter

@@ -11,6 +11,28 @@ globals:
     type: std::string
     restore_value: yes
     initial_value: '""'
+  # 「备用密码」：锁屏时输入它也能解锁，但只显示白名单应用（设置/时钟/天气/
+  # 词典/日历/计算器/百词斩），通知全部清掉且不再弹出。设置页里只把它叫
+  # 「备用密码」，不出现“胁迫密码”之类的字眼。
+  # 备用凭据跟锁屏方式走：数字密码配一个备用数字密码，九点连线配一个备用图案。
+  - id: security_duress_pin_code
+    type: std::string
+    restore_value: yes
+    initial_value: '""'
+  - id: security_duress_pattern_code
+    type: std::string
+    restore_value: yes
+    initial_value: '""'
+  # 修改锁屏密码/切换锁屏方式前的验证状态：
+  #   0=无；1=验证通过后去设置新密码/图案；2=验证通过后应用新的锁屏方式
+  - id: security_verify_purpose
+    type: int
+    restore_value: no
+    initial_value: '0'
+  - id: security_pending_lock_type
+    type: int
+    restore_value: no
+    initial_value: '0'
   - id: security_auto_lock_seconds
     type: int
     restore_value: yes
@@ -22,6 +44,12 @@ globals:
   - id: security_is_locked
     type: bool
     restore_value: no
+    initial_value: 'false'
+  # 当前是否处于「备用密码」的受限桌面。持久化：中途重启也保持隐藏，直到用
+  # 真正的锁屏密码解锁（或关闭锁屏）才恢复。
+  - id: security_duress_active
+    type: bool
+    restore_value: yes
     initial_value: 'false'
   - id: security_flow_mode
     type: int
@@ -146,6 +174,14 @@ script:
               (id(security_lock_type) == 1 && !id(security_pin_code).empty()) ||
               (id(security_lock_type) == 2 && !id(security_pattern_code).empty());
 
+          // 备用凭据跟锁屏方式走：数字密码配备用数字密码，图案锁配备用图案。
+          const bool can_set_duress =
+              (id(security_lock_type) == 1 && !id(security_pin_code).empty()) ||
+              (id(security_lock_type) == 2 && !id(security_pattern_code).empty());
+          const bool has_duress =
+              (id(security_lock_type) == 1 && !id(security_duress_pin_code).empty()) ||
+              (id(security_lock_type) == 2 && !id(security_duress_pattern_code).empty());
+
           int lock_type_index = 0;
           if (id(security_lock_type) == 1) {
             lock_type_index = 1;
@@ -179,6 +215,12 @@ script:
           lv_label_set_text(
               id(lbl_security_password_action),
               id(security_lock_type) == 0 ? "未启用" : (has_secret ? "修改密码" : "设置密码"));
+          lv_label_set_text(id(lbl_security_duress_action), has_duress ? "修改" : "设置");
+          if (can_set_duress) {
+            lv_obj_clear_state(id(btn_security_duress_password), LV_STATE_DISABLED);
+          } else {
+            lv_obj_add_state(id(btn_security_duress_password), LV_STATE_DISABLED);
+          }
 
           if (id(security_lock_type) == 0) {
             lv_obj_add_state(id(btn_security_change_password), LV_STATE_DISABLED);
@@ -195,24 +237,66 @@ script:
   - id: security_apply_lock_type_dropdown
     mode: restart
     then:
-      - lambda: |
-          int selected = lv_dropdown_get_selected(id(dropdown_security_lock_type).obj);
-          id(security_lock_type) = selected;
-          id(security_pin_code).clear();
-          id(security_pattern_code).clear();
-          id(security_pending_secret).clear();
-          id(security_pin_entry).clear();
-          id(security_pattern_entry).clear();
-          id(security_status_text).clear();
-          id(security_is_locked) = false;
-          global_preferences->sync();
-      - script.execute: security_render_settings_page
-      - lambda: |
-          std::string text;
-          if (id(security_lock_type) != 0) {
-            text = "请重新设置密码";
-          }
-          id(show_notification)->execute(text, "", 3000);
+      - if:
+          condition:
+            lambda: |-
+              const int selected = lv_dropdown_get_selected(id(dropdown_security_lock_type).obj);
+              const bool has_secret =
+                  (id(security_lock_type) == 1 && !id(security_pin_code).empty()) ||
+                  (id(security_lock_type) == 2 && !id(security_pattern_code).empty());
+              return selected != id(security_lock_type) && has_secret;
+          then:
+            # 已有锁屏凭据：先验证当前密码/图案，验证通过后才应用新方式
+            - lambda: |
+                id(security_pending_lock_type) =
+                    lv_dropdown_get_selected(id(dropdown_security_lock_type).obj);
+                id(security_verify_purpose) = 2;
+                id(security_pin_entry).clear();
+                id(security_pattern_entry).clear();
+                id(security_status_text).clear();
+                id(security_flow_mode) = id(security_lock_type) == 1 ? 11 : 12;
+            - if:
+                condition:
+                  lambda: 'return id(security_lock_type) == 1;'
+                then:
+                  - script.execute: security_render_pin_page
+                  - lvgl.page.show:
+                      id: page_security_pin
+                      animation: MOVE_LEFT
+                      time: 200ms
+                else:
+                  - script.execute: security_render_pattern_page
+                  - lvgl.page.show:
+                      id: page_security_pattern
+                      animation: MOVE_LEFT
+                      time: 200ms
+          else:
+            - lambda: |
+                int selected = lv_dropdown_get_selected(id(dropdown_security_lock_type).obj);
+                if (selected == id(security_lock_type)) {
+                  return;
+                }
+                id(security_lock_type) = selected;
+                id(security_pin_code).clear();
+                id(security_pattern_code).clear();
+                // 换了锁屏方式就清掉备用凭据与受限桌面，避免留下一个解不开的密码
+                id(security_duress_pin_code).clear();
+                id(security_duress_pattern_code).clear();
+                id(security_duress_active) = false;
+                lemonade::home().set_restricted(false);
+                id(security_pending_secret).clear();
+                id(security_pin_entry).clear();
+                id(security_pattern_entry).clear();
+                id(security_status_text).clear();
+                id(security_is_locked) = false;
+                global_preferences->sync();
+                std::string text;
+                if (id(security_lock_type) != 0) {
+                  text = "请重新设置密码";
+                }
+                id(show_notification)->execute(text, "", 3000);
+            - script.execute: security_render_settings_page
+            - script.execute: main_screen_apply_app_filter
 
   - id: security_apply_auto_lock_dropdown
     mode: restart
@@ -240,6 +324,7 @@ script:
           global_preferences->sync();
       - script.execute: security_render_settings_page
 
+  # 锁屏密码编辑入口：已经设置过就先验证当前凭据，验证通过才允许改。
   - id: security_open_password_editor
     mode: restart
     then:
@@ -250,12 +335,133 @@ script:
             - lambda: |
                 id(show_notification)->execute("请先选择锁屏方式", "", 2500);
           else:
+            - if:
+                condition:
+                  lambda: |-
+                    return (id(security_lock_type) == 1 && !id(security_pin_code).empty()) ||
+                           (id(security_lock_type) == 2 && !id(security_pattern_code).empty());
+                then:
+                  - lambda: |
+                      id(security_verify_purpose) = 1;
+                      id(security_pin_entry).clear();
+                      id(security_pattern_entry).clear();
+                      id(security_status_text).clear();
+                      id(security_flow_mode) = id(security_lock_type) == 1 ? 11 : 12;
+                  - if:
+                      condition:
+                        lambda: 'return id(security_lock_type) == 1;'
+                      then:
+                        - script.execute: security_render_pin_page
+                        - lvgl.page.show:
+                            id: page_security_pin
+                            animation: MOVE_LEFT
+                            time: 200ms
+                      else:
+                        - script.execute: security_render_pattern_page
+                        - lvgl.page.show:
+                            id: page_security_pattern
+                            animation: MOVE_LEFT
+                            time: 200ms
+                else:
+                  - lambda: |
+                      id(security_verify_purpose) = 0;
+                      id(security_pending_secret).clear();
+                      id(security_pin_entry).clear();
+                      id(security_pattern_entry).clear();
+                      id(security_status_text).clear();
+                      id(security_flow_mode) = id(security_lock_type) == 1 ? 1 : 4;
+                  - if:
+                      condition:
+                        lambda: 'return id(security_lock_type) == 1;'
+                      then:
+                        - script.execute: security_render_pin_page
+                        - lvgl.page.show:
+                            id: page_security_pin
+                            animation: MOVE_LEFT
+                            time: 200ms
+                      else:
+                        - script.execute: security_render_pattern_page
+                        - lvgl.page.show:
+                            id: page_security_pattern
+                            animation: MOVE_LEFT
+                            time: 200ms
+
+  # 当前锁屏凭据验证通过后的分发：改密码，或应用新的锁屏方式。
+  - id: security_verify_success
+    mode: restart
+    then:
+      - if:
+          condition:
+            lambda: 'return id(security_verify_purpose) == 2;'
+          then:
+            - script.execute: security_verify_apply_type
+          else:
+            - script.execute: security_verify_change_secret
+      - lambda: |
+          id(security_verify_purpose) = 0;
+          id(security_status_text).clear();
+
+  # 验证通过后真正应用新的锁屏方式（清空旧密码/图案与备用凭据）
+  - id: security_verify_apply_type
+    mode: restart
+    then:
+      - lambda: |
+          id(security_lock_type) = id(security_pending_lock_type);
+          id(security_pin_code).clear();
+          id(security_pattern_code).clear();
+          id(security_duress_pin_code).clear();
+          id(security_duress_pattern_code).clear();
+          id(security_duress_active) = false;
+          lemonade::home().set_restricted(false);
+          id(security_is_locked) = false;
+          id(security_pin_entry).clear();
+          id(security_pattern_entry).clear();
+          global_preferences->sync();
+      - script.execute: security_render_settings_page
+      - script.execute: main_screen_apply_app_filter
+      - lambda: |
+          if (id(security_lock_type) != 0) {
+            id(show_notification)->execute("请重新设置密码", "", 3000);
+          }
+      - lvgl.page.show:
+          id: system_setting_security_page
+          animation: MOVE_RIGHT
+          time: 200ms
+
+  # 验证通过后接着设置新的密码/图案（留在当前页，标题切成“设置…”）
+  - id: security_verify_change_secret
+    mode: restart
+    then:
+      - lambda: |
+          id(security_pending_secret).clear();
+          id(security_pin_entry).clear();
+          id(security_pattern_entry).clear();
+          id(security_flow_mode) = id(security_lock_type) == 1 ? 1 : 4;
+      - if:
+          condition:
+            lambda: 'return id(security_lock_type) == 1;'
+          then:
+            - script.execute: security_render_pin_page
+          else:
+            - script.execute: security_render_pattern_page
+
+  # 「备用密码」编辑入口：数字密码走数字键盘，九点连线走图案画板。
+  - id: security_open_duress_editor
+    mode: restart
+    then:
+      - if:
+          condition:
+            lambda: |-
+              return (id(security_lock_type) == 1 && !id(security_pin_code).empty()) ||
+                     (id(security_lock_type) == 2 && !id(security_pattern_code).empty());
+          then:
             - lambda: |
+                id(security_verify_purpose) = 0;
                 id(security_pending_secret).clear();
                 id(security_pin_entry).clear();
                 id(security_pattern_entry).clear();
                 id(security_status_text).clear();
-                id(security_flow_mode) = id(security_lock_type) == 1 ? 1 : 4;
+                id(security_flow_mode) = id(security_lock_type) == 1 ? 7 : 9;
             - if:
                 condition:
                   lambda: 'return id(security_lock_type) == 1;'
@@ -271,6 +477,9 @@ script:
                       id: page_security_pattern
                       animation: MOVE_LEFT
                       time: 200ms
+          else:
+            - lambda: |
+                id(show_notification)->execute("请先设置锁屏密码", "", 2500);
 
   - id: security_lock_now
     mode: restart
@@ -342,14 +551,48 @@ script:
     mode: restart
     then:
       - lambda: |
+          // 用真正的锁屏密码解锁：如果之前处在受限桌面，恢复全部应用
+          if (id(security_duress_active)) {
+            id(security_duress_active) = false;
+            lemonade::home().set_restricted(false);
+            global_preferences->sync();
+          }
           id(security_is_locked) = false;
           id(security_flow_mode) = 0;
           id(security_pending_secret).clear();
           id(security_pin_entry).clear();
           id(security_pattern_entry).clear();
           id(security_status_text).clear();
+      - script.execute: main_screen_apply_app_filter
       - script.execute: security_register_activity
       - script.execute: security_resume_saved_page
+
+  # 用备用密码解锁：进入受限桌面。不管锁屏前停在哪个应用，一律回主页；
+  # 旧通知全部关掉，之后 show_notification 直接丢弃新通知。
+  - id: security_duress_unlock
+    mode: restart
+    then:
+      - lambda: |
+          id(security_duress_active) = true;
+          lemonade::home().set_restricted(true);
+          id(security_is_locked) = false;
+          id(security_flow_mode) = 0;
+          id(security_pending_secret).clear();
+          id(security_pin_entry).clear();
+          id(security_pattern_entry).clear();
+          id(security_status_text).clear();
+          // 锁屏前停着的应用不再恢复，直接从桌面重新开始
+          id(security_resume_page) = id(page_main)->obj;
+          global_preferences->sync();
+      - lambda: id(lua).abort_all();
+      - script.execute: close_all_notifications
+      - script.execute: main_screen_apply_app_filter
+      - script.execute: security_register_activity
+      - lvgl.page.show:
+          id: page_main
+          animation: FADE_IN
+          time: 200ms
+      - script.execute: statusbar_immersive
 
   - id: security_resume_saved_page
     mode: restart
@@ -458,9 +701,15 @@ script:
           } else if (id(security_flow_mode) == 2) {
             title = "确认数字密码";
             prompt = "请再次输入相同的数字密码";
-          } else if (id(security_flow_mode) == 3) {
+          } else if (id(security_flow_mode) == 3 || id(security_flow_mode) == 11) {
             title = "输入锁屏密码";
             prompt = "请输入已设置的数字密码";
+          } else if (id(security_flow_mode) == 7) {
+            title = "设置备用密码";
+            prompt = "请输入 " + std::to_string(id(security_pin_code).size()) + " 位数字密码";
+          } else if (id(security_flow_mode) == 8) {
+            title = "确认备用密码";
+            prompt = "请再次输入相同的数字密码";
           }
 
           if (!id(security_status_text).empty()) {
@@ -475,7 +724,7 @@ script:
           lv_label_set_text(id(lbl_security_pin_title), title.c_str());
           lv_label_set_text(id(lbl_security_pin_prompt), prompt.c_str());
           lv_label_set_text(id(lbl_security_pin_value), masked.c_str());
-          if (id(security_flow_mode) == 3) {
+          if (id(security_flow_mode) == 3 || id(security_flow_mode) == 11) {
             lv_obj_set_hidden(id(btn_security_pin_submit), true);
           } else {
             lv_obj_set_hidden(id(btn_security_pin_submit), false);
@@ -489,7 +738,10 @@ script:
       - lambda: |
           if (id(security_flow_mode) != 1 &&
               id(security_flow_mode) != 2 &&
-              id(security_flow_mode) != 3) {
+              id(security_flow_mode) != 3 &&
+              id(security_flow_mode) != 7 &&
+              id(security_flow_mode) != 8 &&
+              id(security_flow_mode) != 11) {
             return;
           }
           if (id(security_pin_entry).size() >= 8) {
@@ -500,7 +752,8 @@ script:
       - if:
           condition:
             lambda: |
-              if (id(security_flow_mode) != 3) {
+              const int flow = id(security_flow_mode);
+              if (flow != 3 && flow != 11) {
                 return false;
               }
               size_t saved = id(security_pin_code).size();
@@ -560,6 +813,13 @@ script:
               return;
             }
             id(security_pin_code) = id(security_pin_entry);
+            // 锁屏密码变了：备用密码只在位数一致、且不和新密码重复时继续有效，
+            // 否则锁屏的自动提交永远凑不出这个位数。
+            if (!id(security_duress_pin_code).empty() &&
+                (id(security_duress_pin_code).size() != id(security_pin_code).size() ||
+                 id(security_duress_pin_code) == id(security_pin_code))) {
+              id(security_duress_pin_code).clear();
+            }
             id(security_pending_secret).clear();
             id(security_pin_entry).clear();
             id(security_flow_mode) = 0;
@@ -585,8 +845,79 @@ script:
               id(security_unlock_success)->execute();
               return;
             }
+            // 备用密码：和锁屏密码同位数，自动提交后在这里分流
+            if (!id(security_duress_pin_code).empty() &&
+                id(security_pin_entry) == id(security_duress_pin_code)) {
+              id(security_duress_unlock)->execute();
+              return;
+            }
             id(security_pin_entry).clear();
             id(security_status_text) = "密码错误，请重新输入";
+          }
+
+          // 改锁屏密码前的当前密码验证：只认真正的锁屏密码（备用密码不算）
+          if (id(security_flow_mode) == 11) {
+            size_t required_length = id(security_pin_code).size();
+            if (required_length < 4 || required_length > 8) {
+              required_length = 4;
+            }
+            if (len != required_length) {
+              id(security_status_text) =
+                  std::string("请输入完整的 ") + std::to_string(required_length) + " 位密码";
+              return;
+            }
+            if (id(security_pin_entry) == id(security_pin_code)) {
+              id(security_verify_success)->execute();
+              return;
+            }
+            id(security_pin_entry).clear();
+            id(security_status_text) = "密码错误，请重新输入";
+          }
+
+          if (id(security_flow_mode) == 7) {
+            const size_t required = id(security_pin_code).size();
+            if (required < 4 || required > 8) {
+              id(security_status_text) = "请先设置数字锁屏密码";
+              return;
+            }
+            if (len != required) {
+              id(security_status_text) =
+                  std::string("请输入 ") + std::to_string(required) + " 位数字";
+              return;
+            }
+            if (id(security_pin_entry) == id(security_pin_code)) {
+              id(security_status_text) = "该密码不可用，请换一个";
+              return;
+            }
+            id(security_pending_secret) = id(security_pin_entry);
+            id(security_pin_entry).clear();
+            id(security_flow_mode) = 8;
+            id(security_status_text).clear();
+            return;
+          }
+
+          if (id(security_flow_mode) == 8) {
+            const size_t required = id(security_pin_code).size();
+            if (len != required) {
+              id(security_status_text) =
+                  std::string("请输入 ") + std::to_string(required) + " 位数字";
+              return;
+            }
+            if (id(security_pin_entry) != id(security_pending_secret)) {
+              id(security_pin_entry).clear();
+              id(security_status_text) = "两次输入不一致，请重试";
+              return;
+            }
+            id(security_duress_pin_code) = id(security_pin_entry);
+            id(security_pending_secret).clear();
+            id(security_pin_entry).clear();
+            id(security_flow_mode) = 0;
+            id(security_status_text).clear();
+            global_preferences->sync();
+            id(show_notification)->execute("备用密码设置成功", "", 2500);
+            id(security_render_settings_page)->execute();
+            id(lvgl_1)->show_page(system_setting_security_page->index, LV_SCR_LOAD_ANIM_MOVE_RIGHT, 200);
+            return;
           }
       - script.execute: security_render_pin_page
 
@@ -594,6 +925,11 @@ script:
     mode: restart
     then:
       - lambda: |
+          // 取消“切换锁屏方式”的验证时，把下拉框恢复成原来的值
+          if (id(security_verify_purpose) == 2) {
+            lv_dropdown_set_selected(id(dropdown_security_lock_type).obj, id(security_lock_type));
+          }
+          id(security_verify_purpose) = 0;
           id(security_pin_entry).clear();
           id(security_pending_secret).clear();
           id(security_status_text).clear();
@@ -707,6 +1043,15 @@ script:
           } else if (id(security_flow_mode) == 6) {
             title = "绘制解锁图案";
             prompt = "请绘制已设置的解锁图案";
+          } else if (id(security_flow_mode) == 12) {
+            title = "绘制锁屏图案";
+            prompt = "请绘制已设置的解锁图案";
+          } else if (id(security_flow_mode) == 9) {
+            title = "设置备用图案";
+            prompt = "请绘制备用解锁图案";
+          } else if (id(security_flow_mode) == 10) {
+            title = "确认备用图案";
+            prompt = "请再次绘制相同图案";
           }
 
           if (!id(security_status_text).empty()) {
@@ -750,6 +1095,11 @@ script:
               return;
             }
             id(security_pattern_code) = id(security_pattern_entry);
+            // 主图案改了：如果备用图案和新图案一样就清掉（否则永远走不到它）
+            if (!id(security_duress_pattern_code).empty() &&
+                id(security_duress_pattern_code) == id(security_pattern_code)) {
+              id(security_duress_pattern_code).clear();
+            }
             id(security_pending_secret).clear();
             id(security_pattern_entry).clear();
             id(security_flow_mode) = 0;
@@ -766,8 +1116,54 @@ script:
               id(security_unlock_success)->execute();
               return;
             }
+            // 备用图案：画完后在这里分流，进入受限桌面
+            if (!id(security_duress_pattern_code).empty() &&
+                id(security_pattern_entry) == id(security_duress_pattern_code)) {
+              id(security_duress_unlock)->execute();
+              return;
+            }
             id(security_pattern_entry).clear();
             id(security_status_text) = "图案错误，请重新绘制";
+          }
+
+          // 改锁屏图案前的当前图案验证：只认真正的主图案（备用图案不算）
+          if (id(security_flow_mode) == 12) {
+            if (id(security_pattern_entry) == id(security_pattern_code)) {
+              id(security_verify_success)->execute();
+              return;
+            }
+            id(security_pattern_entry).clear();
+            id(security_status_text) = "图案错误，请重新绘制";
+          }
+
+          if (id(security_flow_mode) == 9) {
+            if (id(security_pattern_entry) == id(security_pattern_code)) {
+              id(security_status_text) = "该图案不可用，请换一个";
+              return;
+            }
+            id(security_pending_secret) = id(security_pattern_entry);
+            id(security_pattern_entry).clear();
+            id(security_flow_mode) = 10;
+            id(security_status_text).clear();
+            return;
+          }
+
+          if (id(security_flow_mode) == 10) {
+            if (id(security_pattern_entry) != id(security_pending_secret)) {
+              id(security_pattern_entry).clear();
+              id(security_status_text) = "两次图案不一致，请重试";
+              return;
+            }
+            id(security_duress_pattern_code) = id(security_pattern_entry);
+            id(security_pending_secret).clear();
+            id(security_pattern_entry).clear();
+            id(security_flow_mode) = 0;
+            id(security_status_text).clear();
+            global_preferences->sync();
+            id(show_notification)->execute("备用图案设置成功", "", 2500);
+            id(security_render_settings_page)->execute();
+            id(lvgl_1)->show_page(system_setting_security_page->index, LV_SCR_LOAD_ANIM_MOVE_RIGHT, 200);
+            return;
           }
       - script.execute: security_render_pattern_page
 
@@ -775,6 +1171,11 @@ script:
     mode: restart
     then:
       - lambda: |
+          // 取消“切换锁屏方式”的验证时，把下拉框恢复成原来的值
+          if (id(security_verify_purpose) == 2) {
+            lv_dropdown_set_selected(id(dropdown_security_lock_type).obj, id(security_lock_type));
+          }
+          id(security_verify_purpose) = 0;
           id(security_pattern_entry).clear();
           id(security_pending_secret).clear();
           id(security_status_text).clear();
