@@ -1350,7 +1350,10 @@ script:
                       icon_main_ran[idx] = false;
                     }
                   }
-                  id(statusbar_compat)->execute(
+                  // 应用页归 compat 模式；但应用自己调过 ui.hide_topbar()（全屏绘制）时，
+                  // 重进应用要尊重它已有的选择，而不是每次都把整条栏顶出来。
+                  id(statusbar_restore_app)->execute(
+                      esphome::lua_runtime::app_page_topbar_hidden(icon->page),
                       std::string(icon->title != nullptr ? icon->title : ""));
                   if (!is_lua_app || app_ready) {
                     esphome::lua_runtime::dismiss_launch_cover();

@@ -383,28 +383,29 @@ script:
             id(statusbar_enter)->execute(id(bar_saved_title), id(bar_saved_back), id(bar_saved_action));
           }
 
-  # 解锁后回到 Lua 应用页：按 compat 恢复，并且尊重应用自己的 hide_topbar。
-  # 不能直接用 statusbar_restore：应用页是裸 lv_scr_load 显示的（典型是
-  # notify_app_page_ready 接管、应用重启后重新上报 ready），那条路径不会走
-  # statusbar_compat，别的页面在后台调 statusbar_immersive/enter 就能把
-  # bar_saved_mode 改坏；照着它恢复会把应用页本来显示着的整条栏恢复成隐藏。
+  # 进入/恢复 Lua 应用页：按 compat 配置状态栏，并且尊重应用自己的 hide_topbar。
+  # 两条入口都用它：桌面图标点进应用（script.yaml 的图标点击）、解锁恢复
+  # （security_resume_saved_page）。不能直接用 statusbar_compat：全屏应用
+  # （ui.hide_topbar()）重进/解锁时不该被强行顶出一条栏；也不能用 statusbar_restore：
+  # 应用页是裸 lv_scr_load 显示的，bar_saved_mode 可能早已被别的页面改坏。
   - id: statusbar_restore_app
     parameters:
       topbar_hidden: bool
+      title: string
     then:
       - lambda: |
-          // 先把保存状态修回 compat，后面的 statusbar_reassert_app 才有正确的标题
+          // 先把保存状态修回 compat（compat 自己也会写一次），避免解锁恢复/每秒自检
+          // 用错标题。
           id(bar_saved_mode) = 1;
-          id(bar_saved_title) = id(bar_app_title);
+          id(bar_saved_title) = title;
           id(bar_saved_back) = false;
           id(bar_saved_action) = 0;
+          id(statusbar_compat)->execute(title);
           if (topbar_hidden) {
-            // 应用自己调过 ui.hide_topbar()（全屏绘制），保持隐藏
+            // 应用要求全屏：先按 compat 把内容/位置配置好，再整条藏起来。这样应用以后
+            // 自己调 ui.show_topbar() 显示出来的是正确的 compat 栏，而不是别的页面
+            // 残留的实底导航栏。
             lv_obj_set_hidden(id(statusbar_root), true);
-            id(bar_back_available) = false;
-            id(bar_gesture_home) = true;
-          } else {
-            id(statusbar_compat)->execute(id(bar_app_title));
           }
 
   # Lua 应用页在前台时，状态栏归 compat 模式独占：别的页面（消息页 tab 变化、

@@ -372,8 +372,10 @@ script:
             // Lua 应用页：不能只按 bar_saved_mode 恢复。应用页是裸 lv_scr_load 显示的，
             // 可能没走 statusbar_compat，期间别的页面/流程会把 bar_saved_mode 写成 2，
             // 照着它恢复会把应用页本来显示着的整条栏恢复成隐藏（解锁后状态栏消失）。
+            // 应用自己 hide_topbar 过的，解锁后保持隐藏。
             id(statusbar_restore_app)->execute(
-                esphome::lua_runtime::app_page_topbar_hidden(resume_page));
+                esphome::lua_runtime::app_page_topbar_hidden(resume_page),
+                id(bar_app_title));
           } else {
             id(statusbar_restore)->execute();
           }

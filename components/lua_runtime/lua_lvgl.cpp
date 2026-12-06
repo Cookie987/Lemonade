@@ -285,6 +285,9 @@ void release_app_page(const std::string &app_dir) {
   g_app_ready.erase(app_dir);
   g_app_launch_at.erase(app_dir);
   g_app_foreground.erase(app_dir);
+  // 应用停了、页面也要重建：下次其实是“新开一个应用”，不要再继承它上一次会话的
+  // 状态栏隐藏意愿，重建出来的应用会自己重新调 ui.hide_topbar()（如果它需要）。
+  g_app_topbar_hidden.erase(app_dir);
   cancel_launch = g_requested_app == app_dir;
   auto it = g_app_pages.find(app_dir);
   if (it != g_app_pages.end()) page = it->second;
