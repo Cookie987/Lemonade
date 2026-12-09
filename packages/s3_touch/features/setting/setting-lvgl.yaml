@@ -142,6 +142,27 @@ lvgl:
               - lvgl.widget.hide: msgbox_lua_app_confirm
               - script.execute: lua_app_confirm_action
 
+    # 重新配对前的二次确认：换密钥不可逆，且需要设备在线 + 手边有电脑才能完成
+    - id: msgbox_pairing_confirm
+      close_button: false
+      title: 重新配对
+      text_font: chinese_font14
+      body:
+        text: "旧密钥会立即失效，设备将断开并重新连接。请确保设备已连上 Wi-Fi，并在电脑网页端输入配对码。"
+        text_font: chinese_font14
+      buttons:
+        - id: btn_pairing_confirm_cancel
+          text: "取消"
+          on_click:
+            then:
+              - lvgl.widget.hide: msgbox_pairing_confirm
+        - id: btn_pairing_confirm_ok
+          text: "继续"
+          on_click:
+            then:
+              - lvgl.widget.hide: msgbox_pairing_confirm
+              - script.execute: pairing_begin
+
   pages:
     # ════════════════════════════════════════════════════════════════════
     # 设置首页
@@ -1184,6 +1205,29 @@ lvgl:
                         align: CENTER
                         styles: [setting_title]
                         text: "从 Cookie IoT 同步 Wi-Fi 列表"
+              # 危险操作：换发新密钥后旧密钥立即失效，设备需重新联网
+              - button:
+                  x: 8
+                  y: 324
+                  width: 304
+                  height: 44
+                  styles: [setting_card]
+                  pressed:
+                    bg_color: 0xeef1f4
+                  on_click:
+                    then:
+                      - lvgl.widget.show: msgbox_pairing_confirm
+                  widgets:
+                    - label:
+                        styles: [setting_danger_text]
+                        align: LEFT_MID
+                        x: 12
+                        text: "重新配对（更换设备密钥）"
+                    - label:
+                        styles: [setting_chevron]
+                        align: RIGHT_MID
+                        x: -10
+                        text: "\uF105"
 
     # ════════════════════════════════════════════════════════════════════
     # 网络与连接

@@ -16,6 +16,9 @@ bool is_active_app_page();
 // 锁屏恢复时要靠它判断“解锁后要回到的是应用页”：应用页是裸 lv_scr_load 显示的，
 // 屏幕上真正切过去要等一帧动画，此时 lv_screen_active() 还停在锁屏/密码页。
 bool is_app_page(lv_obj_t *page);
+// 反查：应用页对应的应用目录（未登记过返回空串）。锁屏输入备用凭据后，
+// 用它判断“锁屏前停在的应用”是不是白名单里的应用。
+std::string app_dir_for_page(lv_obj_t *page);
 // 该应用页对应的 Lua 应用是否自己调用过 ui.hide_topbar()（true = 应用要求整条隐藏）。
 // 解锁恢复时用它尊重应用自己的意愿，而不是无条件显示 compat 状态栏。
 bool app_page_topbar_hidden(lv_obj_t *page);

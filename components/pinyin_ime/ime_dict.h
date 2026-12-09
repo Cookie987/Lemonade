@@ -30,7 +30,9 @@ class ImeDict {
    * @param error      失败原因（面向日志）
    * @param psram_cap  允许占用的 PSRAM 上限（字节），超过直接拒绝，不做部分加载
    */
-  bool load(const std::string &path, std::string &error, size_t psram_cap);
+  /** 装载词库。want_bigram=false 时只读 BIGRAM 之前的部分，省 100KB+ PSRAM；
+   * 代价是少了词间二元加成，整句正确率下降几个点。 */
+  bool load(const std::string &path, std::string &error, size_t psram_cap, bool want_bigram = true);
 
   /** 释放全部缓冲。可以重复调用。 */
   void unload();

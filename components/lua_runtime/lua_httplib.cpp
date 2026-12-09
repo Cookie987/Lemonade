@@ -2,6 +2,7 @@
 
 #include <atomic>
 #include <cctype>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <functional>
@@ -36,8 +37,12 @@ static const char *const TAG = "lua_http";
 static const uint32_t HTTP_DEFAULT_TIMEOUT_MS = 10 * 60 * 1000UL;
 // esp_http_client 的 config.buffer_size 同时用于「响应头缓冲区」，512 字节装不下
 // CDN 的多条响应头（会出现 "HTTP_HEADER: Buffer length is small to fit all the headers"），
-// 这里放到 2048：头随便发，读缓冲也顺带大一点。
+// 这里保持 2048：头解析和请求体走这条，别为下载去动它。
 static const size_t HTTP_BUFFER_SIZE = 2048;
+// 收体的读写块。esp_http_client_read() 会自己循环把 len 攒满，所以它可以远大于
+// buffer_size；8 KB 一块喂 SD，避免 2 KB 碎片写把卡拖慢（400 KB/s 时从 200 次/秒
+// 降到 50 次/秒）。不能放栈上：worker 栈只有 20 KB，TLS 握手已经吃掉大半。
+static const size_t HTTP_IO_CHUNK_SIZE = 8192;
 static const int HTTP_MAX_REDIRECTS = 5;
 // HTTPS/TLS + Lua + JSON needs a lot of stack; this worker is separate from the Lua task.
 static const uint32_t HTTP_WORKER_STACK = 20480;
@@ -574,6 +579,7 @@ static void lua_http_perform(const HttpRequest &req, HttpResult &out, const std:
   bool ok = false;
   std::string response_body;
   std::ofstream output;
+  uint8_t *io_buffer = nullptr;
 
   for (const auto &header : req.headers) {
     esp_http_client_set_header(client, header.name.c_str(), header.value.c_str());
@@ -649,7 +655,10 @@ static void lua_http_perform(const HttpRequest &req, HttpResult &out, const std:
         result_code = -ESP_FAIL;
         break;
       }
-    } else if (content_length > 0 && content_length < (256 * 1024)) {
+    } else if (content_length > 0 && content_length < (256 * 1024) &&
+               heap_caps_get_largest_free_block(MALLOC_CAP_DEFAULT) > content_length + 64 * 1024) {
+      // 预留失败会 throw bad_alloc，而本固件关了异常（new 失败直接 abort 重启），
+      // 所以只在确认拿得到连续块时才预留；拿不到就不预留，让 append 按需增长。
       response_body.reserve(content_length);
     }
 
@@ -658,14 +667,24 @@ static void lua_http_perform(const HttpRequest &req, HttpResult &out, const std:
       break;
     }
 
-    uint8_t buffer[HTTP_BUFFER_SIZE];
+    // 收体块从 PSRAM 借（≥256B 的分配在 SPIRAM_USE_MALLOC 下本来也多半落那边），
+    // 失败再退回内部堆；循环退出后统一 free。
+    io_buffer = static_cast<uint8_t *>(heap_caps_malloc(HTTP_IO_CHUNK_SIZE, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    if (io_buffer == nullptr) {
+      io_buffer = static_cast<uint8_t *>(std::malloc(HTTP_IO_CHUNK_SIZE));
+    }
+    if (io_buffer == nullptr) {
+      result_code = -ESP_ERR_NO_MEM;
+      break;
+    }
+
     uint32_t last_data_time = esphome::millis();
     while (true) {
       if (should_abort()) {
         result_code = -ESP_ERR_INVALID_STATE;
         break;
       }
-      int read_len = esp_http_client_read(client, reinterpret_cast<char *>(buffer), sizeof(buffer));
+      int read_len = esp_http_client_read(client, reinterpret_cast<char *>(io_buffer), HTTP_IO_CHUNK_SIZE);
       // 这里**不能**调 App.feed_wdt()：本函数跑在 HTTP worker（异步）或 Lua 任务（阻塞
       // 路径）上，两者都不是 WDT 订阅任务。esp_task_wdt_reset() 对它们无效（串口每秒
       // 一条 task not found），而 Application::feed_wdt_slow_() 仍会更新全局的
@@ -676,13 +695,26 @@ static void lua_http_perform(const HttpRequest &req, HttpResult &out, const std:
         total_body_len += static_cast<size_t>(read_len);
         last_data_time = esphome::millis();
         if (out.download) {
-          output.write(reinterpret_cast<const char *>(buffer), read_len);
+          output.write(reinterpret_cast<const char *>(io_buffer), read_len);
           if (!output.good()) {
             result_code = -ESP_FAIL;
             break;
           }
         } else {
-          response_body.append(reinterpret_cast<const char *>(buffer), read_len);
+          // std::string 扩容是约 2 倍的连续分配，失败同样会 abort 整机（-fno-exceptions）。
+          // 内存不够时让这次请求失败，把错误码交回 Lua，而不是把设备重启掉。
+          const size_t projected = response_body.size() + static_cast<size_t>(read_len);
+          // 内存型响应的硬上限。dispatch 时还要 lua_pushlstring 再复制一份，峰值是 2 倍，
+          // 所以这里不能给太大：0.5MB 已经够 roadmap（255KB）这类 JSON，再大就该走 dst 落盘。
+          constexpr size_t kMaxInMemoryBody = 512 * 1024;
+          if (projected > kMaxInMemoryBody ||
+              heap_caps_get_largest_free_block(MALLOC_CAP_DEFAULT) < projected * 2 + 64 * 1024) {
+            ESP_LOGW(TAG, "响应体过大或连续内存不足（已收 %u，本块 %d），中止请求", (unsigned) response_body.size(),
+                     read_len);
+            result_code = -ESP_ERR_NO_MEM;
+            break;
+          }
+          response_body.append(reinterpret_cast<const char *>(io_buffer), read_len);
         }
 
         if (!report_progress(content_length, total_body_len)) {
@@ -710,6 +742,8 @@ static void lua_http_perform(const HttpRequest &req, HttpResult &out, const std:
       vTaskDelay(pdMS_TO_TICKS(1));
     }
   } while (false);
+
+  std::free(io_buffer);
 
   // 收尾补一拍进度：短下载（不到一个节流窗口）和 chunked（content_length 未知）否则
   // 可能永远看不到 100%。重复上报同样的数值对调用方无副作用。
@@ -951,9 +985,19 @@ static void lua_http_worker(void *arg) {
   }
 }
 
+// 中止本脚本所有在途请求（下载大文件时用户点「取消」用）。
+// 只取消 HTTP job、不中止脚本：工作线程在下一个分片检查点看到 cancelled 就收尾。
+static int lua_http_cancel(lua_State *L) {
+    esphome::lua_runtime::lua_http_cancel_owner(
+        L, esphome::lua_runtime::lua_runtime_script_path(L));
+    lua_pushboolean(L, 1);
+    return 1;
+}
+
 static const luaL_Reg HTTP_FUNCS[] = {
     {"request", lua_http_request},
     {"request_async", lua_http_request},
+    {"cancel", lua_http_cancel},
     {nullptr, nullptr},
 };
 

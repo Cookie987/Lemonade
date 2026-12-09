@@ -227,7 +227,7 @@ class JpegBackgroundImage : public esphome::image::Image {
 };
 
 JpegBackgroundImage &background_instance() {
-  static JpegBackgroundImage instance;
+  EXT_RAM_BSS_ATTR static JpegBackgroundImage instance;
   return instance;
 }
 

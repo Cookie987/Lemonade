@@ -1,0 +1,75 @@
+# 配对码全屏页：设备拿不到 MQTT 密钥时，在这里显示 6 位码。
+# 页面由 pairing_begin 显示，配对成功或用户点「返回」时离开。
+lvgl:
+  pages:
+    - id: page_pairing
+      skip: true
+      on_load:
+        - script.execute: statusbar_immersive
+      widgets:
+        - obj:
+            x: 0
+            y: 0
+            width: 320
+            height: 240
+            bg_color: 0x11161c
+            bg_opa: COVER
+            border_width: 0
+            radius: 0
+            pad_all: 0
+            scrollable: false
+            widgets:
+              - label:
+                  x: 0
+                  y: 16
+                  width: 320
+                  text_align: CENTER
+                  text_font: chinese_font18
+                  text_color: 0xffffff
+                  text: "重新配对"
+              - label:
+                  x: 16
+                  y: 50
+                  width: 288
+                  text_align: CENTER
+                  text_font: chinese_font14
+                  text_color: 0x9fb0c0
+                  text: "请在网页端输入下面的配对码"
+              - label:
+                  id: lbl_pair_code
+                  x: 0
+                  y: 76
+                  width: 320
+                  text_align: CENTER
+                  text_font: timer60
+                  text_color: 0xffffff
+                  text: "000000"
+              - label:
+                  id: lbl_pair_status
+                  x: 16
+                  y: 150
+                  width: 288
+                  text_align: CENTER
+                  text_font: chinese_font14
+                  text_color: 0x9fb0c0
+                  text: "等待网页端授权…"
+              - button:
+                  x: 100
+                  y: 188
+                  width: 120
+                  height: 36
+                  bg_color: 0x2a3138
+                  bg_opa: COVER
+                  border_width: 0
+                  radius: 10
+                  shadow_width: 0
+                  pad_all: 0
+                  on_click:
+                    then:
+                      - script.execute: pairing_cancel
+                  widgets:
+                    - label:
+                        align: CENTER
+                        text_font: chinese_font14
+                        text_color: 0xffffff
+                        text: "返回"

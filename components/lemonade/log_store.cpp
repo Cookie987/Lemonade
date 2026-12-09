@@ -73,14 +73,13 @@ void JsonlLog::configure(const std::string &rel, size_t max_records) {
   this->rel_ = rel;
   if (max_records > 0) this->max_records_ = max_records;
 
-  // 按上限一次性预留：vector 翻倍扩容会多占一半（200 条 253B 就是多 14KB PSRAM）。
-  // PSRAM 实在不够时先降上限，绝不悄悄落到内部 RAM 上。
+  // 只按剩余 PSRAM 收一下上限，**不在这里 reserve**：聊天没人用时不该白占 50KB。
+  // 真正的预留发生在第一次有消息进来（append）或第一次读盘（load）时。
   const size_t per_record = sizeof(ChatRecord);
   const size_t avail = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
   while (this->max_records_ > 32 && this->max_records_ * per_record > avail / 3) {
     this->max_records_ = this->max_records_ * 3 / 4;
   }
-  this->records_.reserve(this->max_records_);
 
   this->records_.clear();
   this->disk_count_ = 0;
@@ -210,6 +209,11 @@ bool JsonlLog::load() {
 
 bool JsonlLog::append(const ChatRecord &rec) {
   std::lock_guard<std::mutex> lock(this->mutex_);
+  // 懒预留：第一次真有消息才按上限一次性申请，避免 vector 翻倍扩容多占一半，
+  // 也避免聊天没人用时白占 50KB PSRAM
+  if (this->records_.capacity() < this->max_records_) {
+    this->records_.reserve(this->max_records_);
+  }
   if (!this->bound_) {
     // 还没 bind（例如组件 setup 之前就收到消息），先记在内存里
     this->records_.push_back(rec);

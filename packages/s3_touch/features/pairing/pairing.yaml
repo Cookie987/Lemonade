@@ -1,0 +1,10 @@
+# MQTT 凭据重新配对（密钥轮换）
+#
+# 流程：设备屏显示 6 位码 → 设备主人在网页端「设备详情 → 安全配对」输入 →
+#       服务端开窗并保存码的 HMAC → 设备带 pair_code 调 /api/mqtt/register →
+#       校验通过后换发【新 token】，旧 token 立即失效。
+#
+# 入口：设置 → 网络与连接 → Cookie IoT → 重新配对（红色危险按钮）。
+packages:
+  - !include pairing-lvgl.yaml
+  - !include pairing-script.yaml

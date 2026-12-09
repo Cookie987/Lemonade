@@ -444,7 +444,7 @@ script:
             id(show_notification)->execute("联系人不能为空", "", 2000);
             return;
           }
-          if (lemonade::chat().find_contact(name) != nullptr) {
+          if (lemonade::chat().has_contact(name)) {
             id(show_notification)->execute("联系人已存在", "", 2000);
             return;
           }
@@ -465,7 +465,7 @@ script:
             id(show_notification)->execute("你~删~不~掉~我~哦~~ :)", "", 2000);
             return;
           }
-          if (lemonade::chat().find_contact(target) == nullptr) return;
+          if (!lemonade::chat().has_contact(target)) return;
           lemonade::chat().remove_contact(target);
           lemonade::chat().save_contacts();
 
@@ -482,9 +482,9 @@ script:
       - lambda: |
           std::string target = contact;
           if (target.empty()) return;
-          auto *entry = lemonade::chat().find_contact(target);
-          if (entry == nullptr) return;
-          entry->favorite = !entry->favorite;
+          lemonade::chat().update_contact(target, [](lemonade::Contact &entry) {
+            entry.favorite = !entry.favorite;
+          });
           lemonade::chat().save_contacts();
 
           id(contacts_refresh_list)->execute();
@@ -649,11 +649,12 @@ script:
           if (name.empty()) return;
 
           // 只改内存模型；落盘由聊天组件去抖完成
-          lemonade::Contact &entry = lemonade::chat().touch_contact(name);
-          if (count_unread && entry.unread < 255) entry.unread++;
-          entry.last_message = content;
-          entry.last_time = time;
-          entry.last_from = name;
+          lemonade::chat().update_contact(name, [&](lemonade::Contact &entry) {
+            if (count_unread && entry.unread < 255) entry.unread++;
+            entry.last_message = content;
+            entry.last_time = time;
+            entry.last_from = name;
+          }, true);
           lemonade::chat().mark_contacts_dirty();
 
           // 联系人列表只有真的显示在屏幕上时才重建：以前每来一条消息都把整张表删了重建，
@@ -673,9 +674,9 @@ script:
       - lambda: |
           std::string name = contact;
           if (name.empty()) return;
-          auto *entry = lemonade::chat().find_contact(name);
-          if (entry != nullptr && entry->unread != 0) {
-            entry->unread = 0;
+          if (lemonade::chat().update_contact(name, [](lemonade::Contact &entry) {
+                entry.unread = 0;
+              })) {
             lemonade::chat().mark_contacts_dirty();
           }
 
@@ -873,9 +874,146 @@ script:
             return date_str;
           };
 
+          // ── 气泡复用 ──────────────────────────────────────────────────────────
+          // 原来每来一条消息都 create 5 个对象、再 del 最老的那一个：一天几百条消息就是
+          // 几千次"大小不一"的申请/释放，这是 PSRAM 被切碎的主因。现在窗口满了就整行
+          // 回收：只改文本和样式，再把这一行移到末尾当最新一条，对象树完全不动。
+          // 行类型用 user_data 标记：1 = 消息行（可复用），2 = 日期分隔行（不复用）。
+          const lv_coord_t bubble_max_width = 236;
+          const lv_coord_t pad_h = 8;
+          const lv_coord_t pad_v = 5;
+
+          // 气泡外观只由这几个量决定；创建和复用共用同一段设置，保证外观完全一致
+          auto style_bubble = [&](lv_obj_t *bubble_obj, lv_obj_t *content_label_obj, bool self, bool recolor,
+                                  lv_coord_t width) {
+            const bool outlined = recolor || !self;
+            lv_obj_set_width(bubble_obj, width);
+            lv_obj_set_style_border_width(bubble_obj, outlined ? 1 : 0, 0);
+            lv_obj_set_style_bg_color(bubble_obj,
+                                      recolor ? lv_color_hex(0xFFFFFF)
+                                              : (self ? lv_color_hex(0x1F95F6) : lv_color_hex(0xFFFFFF)),
+                                      0);
+            lv_obj_set_style_text_color(bubble_obj,
+                                        recolor ? lv_color_hex(0x111111)
+                                                : (self ? lv_color_hex(0xFFFFFF) : lv_color_hex(0x1F2328)),
+                                        0);
+            lv_obj_align(bubble_obj, self ? LV_ALIGN_TOP_RIGHT : LV_ALIGN_TOP_LEFT, self ? -8 : 8, 0);
+            if (content_label_obj != nullptr) {
+              lv_obj_set_width(content_label_obj, width - pad_h * 2);
+              lv_obj_set_style_text_color(content_label_obj,
+                                          recolor ? lv_color_hex(0x111111)
+                                                  : (self ? lv_color_hex(0xFFFFFF) : lv_color_hex(0x1F2328)),
+                                          0);
+            }
+          };
+
+          std::string sender = is_self ? "我" : (from.empty() ? contact : from);
+          std::string meta = sender + " · " + short_time;
+          std::string time_color = (is_self && !has_recolor) ? "D8EEFF" : "8A9099";
+          std::string display = content + "  #" + time_color + " " + short_time + "#";
+
+          lv_point_t display_size;
+          auto *bubble_font = chinese_font14->get_lv_font();
+          lv_txt_get_size(&display_size, display.c_str(), bubble_font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_RECOLOR);
+          lv_coord_t bubble_width = display_size.x + pad_h * 2;
+          if (bubble_width < 40) bubble_width = 40;
+          if (bubble_width > bubble_max_width) bubble_width = bubble_max_width;
+
+          const uint32_t row_cap = (uint32_t)(id(chat_private_render_limit) + 30);
+
+          // 窗口满了就看最老的那个对象：是消息行且结构对得上才回收，否则照常新建
+          bool reuse = false;
+          lv_obj_t *row = nullptr;
+          lv_obj_t *bubble = nullptr;
+          if (lv_obj_get_child_cnt(list) > 1 && lv_obj_get_child_cnt(list) >= row_cap) {
+            lv_obj_t *oldest = lv_obj_get_child(list, 1);
+            if (oldest != nullptr && lv_obj_get_user_data(oldest) == (void *) 1) {
+              lv_obj_t *candidate = lv_obj_get_child(oldest, 0);
+              if (candidate != nullptr && lv_obj_get_child_cnt(candidate) == 3) {
+                reuse = true;
+                row = oldest;
+                bubble = candidate;
+              }
+            }
+          }
+
+          if (reuse) {
+            lv_obj_t *meta_label = lv_obj_get_child(bubble, 0);
+            lv_obj_t *content_label = lv_obj_get_child(bubble, 1);
+            lv_obj_t *raw_label = lv_obj_get_child(bubble, 2);
+            lv_label_set_text(meta_label, meta.c_str());
+            lv_label_set_text(raw_label, content.c_str());
+            lv_label_set_text(content_label, display.c_str());
+            style_bubble(bubble, content_label, is_self, has_recolor, bubble_width);
+          } else {
+            row = lv_obj_create(list);
+            lv_obj_set_width(row, lv_pct(100));
+            lv_obj_set_height(row, LV_SIZE_CONTENT);
+            lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);
+            lv_obj_set_style_border_width(row, 0, 0);
+            lv_obj_set_style_pad_all(row, 0, 0);
+            lv_obj_set_style_shadow_width(row, 0, 0);
+            lv_obj_set_style_radius(row, 0, 0);
+            lv_obj_set_scrollable(row, false);
+
+            bubble = lv_obj_create(row);
+            lv_obj_set_height(bubble, LV_SIZE_CONTENT);
+            lv_obj_set_scrollable(bubble, false);
+            lv_obj_set_scrollbar_mode(bubble, LV_SCROLLBAR_MODE_OFF);
+            lv_obj_set_scroll_dir(bubble, LV_DIR_NONE);
+            lv_obj_set_style_radius(bubble, 12, 0);
+            lv_obj_set_style_border_color(bubble, lv_color_hex(0xE7E9EC), 0);
+            lv_obj_set_style_pad_ver(bubble, pad_v, 0);
+            lv_obj_set_style_pad_hor(bubble, pad_h, 0);
+            lv_obj_set_style_shadow_width(bubble, 0, 0);
+            lv_obj_set_flex_flow(bubble, LV_FLEX_FLOW_COLUMN);
+            lv_obj_set_flex_align(bubble, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+            style_bubble(bubble, nullptr, is_self, has_recolor, bubble_width);
+
+            lv_obj_t *meta_label = lv_label_create(bubble);
+            lv_label_set_text(meta_label, meta.c_str());
+            lv_obj_set_hidden(meta_label, true);
+
+            lv_obj_t *content_label = lv_label_create(bubble);
+            lv_obj_set_width(content_label, bubble_width - pad_h * 2);
+            lv_label_set_text(content_label, display.c_str());
+            lv_label_set_long_mode(content_label, LV_LABEL_LONG_WRAP);
+            lv_obj_set_style_text_font(content_label, chinese_font14, 0);
+            lv_obj_set_style_text_color(content_label,
+                                        has_recolor ? lv_color_hex(0x111111)
+                                                    : (is_self ? lv_color_hex(0xFFFFFF) : lv_color_hex(0x1F2328)),
+                                        0);
+            lv_label_set_recolor(content_label, true);
+
+            lv_obj_t *raw_label = lv_label_create(bubble);
+            lv_label_set_text(raw_label, content.c_str());
+            lv_obj_set_hidden(raw_label, true);
+
+            lv_obj_add_event_cb(bubble, [](lv_event_t * e) {
+              lv_obj_t * target = static_cast<lv_obj_t *>(lv_event_get_target(e));
+              if (target == nullptr || lv_obj_get_child_cnt(target) < 3) return;
+              lv_obj_t * meta_obj = lv_obj_get_child(target, 0);
+              lv_obj_t * raw_obj = lv_obj_get_child(target, 2);
+              const char * meta_txt = meta_obj ? lv_label_get_text(meta_obj) : nullptr;
+              const char * content_txt = raw_obj ? lv_label_get_text(raw_obj) : nullptr;
+              if (content_txt == nullptr) return;
+
+              std::string sender;
+              if (meta_txt != nullptr) {
+                std::string meta_str = meta_txt;
+                size_t pos = meta_str.find(" · ");
+                sender = pos == std::string::npos ? meta_str : meta_str.substr(0, pos);
+                if (sender == "我") sender = id(uid);
+              }
+              id(message_open_action_menu)->execute(sender, std::string(content_txt));
+            }, LV_EVENT_LONG_PRESSED, nullptr);
+          }
+
+          // 换日才建分隔行：一天最多几次，不构成碎片压力
           if (!msg_date.empty() && msg_date != id(chat_private_last_date)) {
             id(chat_private_last_date) = msg_date;
             lv_obj_t *sep_row = lv_obj_create(list);
+            lv_obj_set_user_data(sep_row, (void *) 2);  // 2 = 日期分隔行（不复用）
             lv_obj_set_width(sep_row, lv_pct(100));
             lv_obj_set_height(sep_row, 22);
             lv_obj_set_style_bg_opa(sep_row, LV_OPA_TRANSP, 0);
@@ -896,101 +1034,16 @@ script:
             lv_obj_align(sep, LV_ALIGN_CENTER, 0, 0);
           }
 
-          std::string sender = is_self ? "我" : (from.empty() ? contact : from);
-          std::string meta = sender + " · " + short_time;
-          std::string time_color = (is_self && !has_recolor) ? "D8EEFF" : "8A9099";
-          std::string display = content + "  #" + time_color + " " + short_time + "#";
-
-          lv_point_t display_size;
-          auto *bubble_font = chinese_font14->get_lv_font();
-          lv_txt_get_size(&display_size, display.c_str(), bubble_font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_RECOLOR);
-          const lv_coord_t bubble_max_width = 236;
-          const lv_coord_t pad_h = 8;
-          const lv_coord_t pad_v = 5;
-          lv_coord_t bubble_width = display_size.x + pad_h * 2;
-          if (bubble_width < 40) bubble_width = 40;
-          if (bubble_width > bubble_max_width) bubble_width = bubble_max_width;
-
-          lv_obj_t * row = lv_obj_create(list);
-          lv_obj_set_width(row, lv_pct(100));
-          lv_obj_set_height(row, LV_SIZE_CONTENT);
-          lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);
-          lv_obj_set_style_border_width(row, 0, 0);
-          lv_obj_set_style_pad_all(row, 0, 0);
-          lv_obj_set_style_shadow_width(row, 0, 0);
-          lv_obj_set_style_radius(row, 0, 0);
-          lv_obj_set_scrollable(row, false);
-
-          lv_obj_t * bubble = lv_obj_create(row);
-          lv_obj_set_width(bubble, bubble_width);
-          lv_obj_set_height(bubble, LV_SIZE_CONTENT);
-          lv_obj_set_scrollable(bubble, false);
-          lv_obj_set_scrollbar_mode(bubble, LV_SCROLLBAR_MODE_OFF);
-          lv_obj_set_scroll_dir(bubble, LV_DIR_NONE);
-          lv_obj_set_style_radius(bubble, 12, 0);
-          bool outlined = has_recolor || !is_self;
-          lv_obj_set_style_border_width(bubble, outlined ? 1 : 0, 0);
-          lv_obj_set_style_border_color(bubble, lv_color_hex(0xE7E9EC), 0);
-          lv_obj_set_style_pad_ver(bubble, pad_v, 0);
-          lv_obj_set_style_pad_hor(bubble, pad_h, 0);
-          lv_obj_set_style_shadow_width(bubble, 0, 0);
-          lv_obj_set_style_bg_color(bubble,
-                                    has_recolor ? lv_color_hex(0xFFFFFF)
-                                                : (is_self ? lv_color_hex(0x1F95F6) : lv_color_hex(0xFFFFFF)),
-                                    0);
-          lv_obj_set_style_text_color(bubble,
-                                      has_recolor ? lv_color_hex(0x111111)
-                                                  : (is_self ? lv_color_hex(0xFFFFFF) : lv_color_hex(0x1F2328)),
-                                      0);
-          lv_obj_set_flex_flow(bubble, LV_FLEX_FLOW_COLUMN);
-          lv_obj_set_flex_align(bubble, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-          lv_obj_align(bubble, is_self ? LV_ALIGN_TOP_RIGHT : LV_ALIGN_TOP_LEFT, is_self ? -8 : 8, 0);
-
-          lv_obj_t * meta_label = lv_label_create(bubble);
-          lv_label_set_text(meta_label, meta.c_str());
-          lv_obj_set_hidden(meta_label, true);
-
-          lv_obj_t * content_label = lv_label_create(bubble);
-          lv_obj_set_width(content_label, bubble_width - pad_h * 2);
-          lv_label_set_text(content_label, display.c_str());
-          lv_label_set_long_mode(content_label, LV_LABEL_LONG_WRAP);
-          lv_obj_set_style_text_font(content_label, chinese_font14, 0);
-          lv_obj_set_style_text_color(content_label,
-                                      has_recolor ? lv_color_hex(0x111111)
-                                                  : (is_self ? lv_color_hex(0xFFFFFF) : lv_color_hex(0x1F2328)),
-                                      0);
-          lv_label_set_recolor(content_label, true);
-
-          lv_obj_t * raw_label = lv_label_create(bubble);
-          lv_label_set_text(raw_label, content.c_str());
-          lv_obj_set_hidden(raw_label, true);
-
-          lv_obj_add_event_cb(bubble, [](lv_event_t * e) {
-            lv_obj_t * target = static_cast<lv_obj_t *>(lv_event_get_target(e));
-            if (target == nullptr || lv_obj_get_child_cnt(target) < 3) return;
-            lv_obj_t * meta_obj = lv_obj_get_child(target, 0);
-            lv_obj_t * raw_obj = lv_obj_get_child(target, 2);
-            const char * meta_txt = meta_obj ? lv_label_get_text(meta_obj) : nullptr;
-            const char * content_txt = raw_obj ? lv_label_get_text(raw_obj) : nullptr;
-            if (content_txt == nullptr) return;
-
-            std::string sender;
-            if (meta_txt != nullptr) {
-              std::string meta_str = meta_txt;
-              size_t pos = meta_str.find(" · ");
-              sender = pos == std::string::npos ? meta_str : meta_str.substr(0, pos);
-              if (sender == "我") sender = id(uid);
-            }
-            id(message_open_action_menu)->execute(sender, std::string(content_txt));
-          }, LV_EVENT_LONG_PRESSED, nullptr);
-
+          // 复用行移到最后：如果刚建了分隔行，它正好落在分隔行下面
+          lv_obj_move_to_index(row, -1);
           lv_obj_update_layout(row);
           lv_obj_set_height(row, lv_obj_get_height(bubble));
 
           if (id(chat_private_total_messages) < 200) id(chat_private_total_messages)++;
           if (id(chat_private_render_limit) < 25) id(chat_private_render_limit) = 25;
-          while (lv_obj_get_child_cnt(list) > (uint32_t)(id(chat_private_render_limit) + 30)) {
-            lv_obj_t * oldest = lv_obj_get_child(list, 1);
+          // 复用不增对象；只有新建行或分隔行可能超一格，超了就删最老的（很罕见）
+          while (lv_obj_get_child_cnt(list) > row_cap) {
+            lv_obj_t *oldest = lv_obj_get_child(list, 1);
             if (oldest == nullptr) break;
             lv_obj_del(oldest);
           }
@@ -1056,9 +1109,161 @@ script:
             if (date_str.size() >= 4 && date_str.compare(0, 4, current_year) == 0) return date_str.substr(5);
             return date_str;
           };
+          // ── 气泡复用（广场）────────────────────────────────────────────────────
+          // 同私聊：窗口满时回收最老的一整行，只改文本/样式，不再 create/del。
+          // 行结构固定为 [sender_label, bubble]，自己发的把 sender_label 隐藏掉，
+          // 这样复用的时候子对象位置不会变。user_data：1 = 消息行，2 = 分隔行。
+          const lv_coord_t bubble_max_width = 236;
+          const lv_coord_t pad_h = 8;
+          const lv_coord_t pad_v = 5;
+
+          auto style_bubble = [&](lv_obj_t *bubble_obj, lv_obj_t *content_label_obj, bool self, bool recolor,
+                                  lv_coord_t width) {
+            const bool outlined = recolor || !self;
+            lv_obj_set_width(bubble_obj, width);
+            lv_obj_set_style_border_width(bubble_obj, outlined ? 1 : 0, 0);
+            lv_obj_set_style_bg_color(bubble_obj,
+                                      recolor ? lv_color_hex(0xFFFFFF)
+                                              : (self ? lv_color_hex(0x1F95F6) : lv_color_hex(0xFFFFFF)),
+                                      0);
+            lv_obj_set_style_text_color(bubble_obj,
+                                        recolor ? lv_color_hex(0x111111)
+                                                : (self ? lv_color_hex(0xFFFFFF) : lv_color_hex(0x1F2328)),
+                                        0);
+            if (content_label_obj != nullptr) {
+              lv_obj_set_width(content_label_obj, width - pad_h * 2);
+              lv_obj_set_style_text_color(content_label_obj,
+                                          recolor ? lv_color_hex(0x111111)
+                                                  : (self ? lv_color_hex(0xFFFFFF) : lv_color_hex(0x1F2328)),
+                                          0);
+            }
+          };
+
+          std::string sender = is_self ? "我" : (from.empty() ? std::string("匿名用户") : from);
+          std::string meta = sender + " · " + short_time;
+          std::string time_color = (is_self && !has_recolor) ? "D8EEFF" : "8A9099";
+          std::string display = content + "  #" + time_color + " " + short_time + "#";
+
+          lv_point_t display_size;
+          auto *bubble_font = chinese_font14->get_lv_font();
+          lv_txt_get_size(&display_size, display.c_str(), bubble_font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_RECOLOR);
+          lv_coord_t bubble_width = display_size.x + pad_h * 2;
+          if (bubble_width < 40) bubble_width = 40;
+          if (bubble_width > bubble_max_width) bubble_width = bubble_max_width;
+
+          const uint32_t row_cap = (uint32_t)(id(chat_public_render_limit) + 30);
+
+          bool reuse = false;
+          lv_obj_t *row = nullptr;
+          lv_obj_t *bubble = nullptr;
+          if (lv_obj_get_child_cnt(list) > 1 && lv_obj_get_child_cnt(list) >= row_cap) {
+            lv_obj_t *oldest = lv_obj_get_child(list, 1);
+            if (oldest != nullptr && lv_obj_get_user_data(oldest) == (void *) 1) {
+              lv_obj_t *candidate = lv_obj_get_child(oldest, 1);
+              if (candidate != nullptr && lv_obj_get_child_cnt(oldest) == 2 && lv_obj_get_child_cnt(candidate) == 3) {
+                reuse = true;
+                row = oldest;
+                bubble = candidate;
+              }
+            }
+          }
+
+          if (reuse) {
+            lv_obj_t *sender_label = lv_obj_get_child(row, 0);
+            lv_obj_t *meta_label = lv_obj_get_child(bubble, 0);
+            lv_obj_t *content_label = lv_obj_get_child(bubble, 1);
+            lv_obj_t *raw_label = lv_obj_get_child(bubble, 2);
+            lv_label_set_text(sender_label, sender.c_str());
+            lv_obj_set_hidden(sender_label, is_self);
+            lv_label_set_text(meta_label, meta.c_str());
+            lv_label_set_text(raw_label, content.c_str());
+            lv_label_set_text(content_label, display.c_str());
+            style_bubble(bubble, content_label, is_self, has_recolor, bubble_width);
+            lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START,
+                                  is_self ? LV_FLEX_ALIGN_END : LV_FLEX_ALIGN_START,
+                                  LV_FLEX_ALIGN_START);
+          } else {
+            row = lv_obj_create(list);
+            lv_obj_set_width(row, lv_pct(100));
+            lv_obj_set_height(row, LV_SIZE_CONTENT);
+            lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);
+            lv_obj_set_style_border_width(row, 0, 0);
+            lv_obj_set_style_pad_all(row, 0, 0);
+            lv_obj_set_style_shadow_width(row, 0, 0);
+            lv_obj_set_style_radius(row, 0, 0);
+            lv_obj_set_style_pad_left(row, 8, 0);
+            lv_obj_set_style_pad_right(row, 8, 0);
+            lv_obj_set_style_pad_row(row, 2, 0);
+            lv_obj_set_scrollable(row, false);
+            lv_obj_set_flex_flow(row, LV_FLEX_FLOW_COLUMN);
+            lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START,
+                                  is_self ? LV_FLEX_ALIGN_END : LV_FLEX_ALIGN_START,
+                                  LV_FLEX_ALIGN_START);
+
+            lv_obj_t *sender_label = lv_label_create(row);
+            lv_label_set_text(sender_label, sender.c_str());
+            lv_obj_set_style_text_font(sender_label, chinese_font14, 0);
+            lv_obj_set_style_text_color(sender_label, lv_color_hex(0x8A9099), 0);
+            lv_obj_set_hidden(sender_label, is_self);
+
+            bubble = lv_obj_create(row);
+            lv_obj_set_height(bubble, LV_SIZE_CONTENT);
+            lv_obj_set_scrollable(bubble, false);
+            lv_obj_set_scrollbar_mode(bubble, LV_SCROLLBAR_MODE_OFF);
+            lv_obj_set_scroll_dir(bubble, LV_DIR_NONE);
+            lv_obj_set_style_radius(bubble, 12, 0);
+            lv_obj_set_style_border_color(bubble, lv_color_hex(0xE7E9EC), 0);
+            lv_obj_set_style_pad_ver(bubble, pad_v, 0);
+            lv_obj_set_style_pad_hor(bubble, pad_h, 0);
+            lv_obj_set_style_shadow_width(bubble, 0, 0);
+            lv_obj_set_flex_flow(bubble, LV_FLEX_FLOW_COLUMN);
+            lv_obj_set_flex_align(bubble, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+            style_bubble(bubble, nullptr, is_self, has_recolor, bubble_width);
+
+            lv_obj_t *meta_label = lv_label_create(bubble);
+            lv_label_set_text(meta_label, meta.c_str());
+            lv_obj_set_hidden(meta_label, true);
+
+            lv_obj_t *content_label = lv_label_create(bubble);
+            lv_obj_set_width(content_label, bubble_width - pad_h * 2);
+            lv_label_set_text(content_label, display.c_str());
+            lv_label_set_long_mode(content_label, LV_LABEL_LONG_WRAP);
+            lv_obj_set_style_text_font(content_label, chinese_font14, 0);
+            lv_obj_set_style_text_color(content_label,
+                                        has_recolor ? lv_color_hex(0x111111)
+                                                    : (is_self ? lv_color_hex(0xFFFFFF) : lv_color_hex(0x1F2328)),
+                                        0);
+            lv_label_set_recolor(content_label, true);
+
+            lv_obj_t *raw_label = lv_label_create(bubble);
+            lv_label_set_text(raw_label, content.c_str());
+            lv_obj_set_hidden(raw_label, true);
+
+            lv_obj_add_event_cb(bubble, [](lv_event_t * e) {
+              lv_obj_t * target = static_cast<lv_obj_t *>(lv_event_get_target(e));
+              if (target == nullptr || lv_obj_get_child_cnt(target) < 3) return;
+              lv_obj_t * meta_obj = lv_obj_get_child(target, 0);
+              lv_obj_t * raw_obj = lv_obj_get_child(target, 2);
+              const char * meta_txt = meta_obj ? lv_label_get_text(meta_obj) : nullptr;
+              const char * content_txt = raw_obj ? lv_label_get_text(raw_obj) : nullptr;
+              if (content_txt == nullptr) return;
+
+              std::string sender;
+              if (meta_txt != nullptr) {
+                std::string meta_str = meta_txt;
+                size_t pos = meta_str.find(" · ");
+                sender = pos == std::string::npos ? meta_str : meta_str.substr(0, pos);
+                if (sender == "我") sender = id(uid);
+              }
+              id(message_open_action_menu)->execute(sender, std::string(content_txt));
+            }, LV_EVENT_LONG_PRESSED, nullptr);
+          }
+
+          // 换日才建分隔行
           if (!msg_date.empty() && msg_date != id(chat_public_last_date)) {
             id(chat_public_last_date) = msg_date;
             lv_obj_t *sep_row = lv_obj_create(list);
+            lv_obj_set_user_data(sep_row, (void *) 2);  // 2 = 日期分隔行（不复用）
             lv_obj_set_width(sep_row, lv_pct(100));
             lv_obj_set_height(sep_row, 22);
             lv_obj_set_style_bg_opa(sep_row, LV_OPA_TRANSP, 0);
@@ -1079,112 +1284,13 @@ script:
             lv_obj_align(sep, LV_ALIGN_CENTER, 0, 0);
           }
 
-          std::string sender = is_self ? "我" : (from.empty() ? std::string("匿名用户") : from);
-          std::string meta = sender + " · " + short_time;
-          std::string time_color = (is_self && !has_recolor) ? "D8EEFF" : "8A9099";
-          std::string display = content + "  #" + time_color + " " + short_time + "#";
-          lv_point_t display_size;
-          auto *bubble_font = chinese_font14->get_lv_font();
-          lv_txt_get_size(&display_size, display.c_str(), bubble_font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_RECOLOR);
-          const lv_coord_t bubble_max_width = 236;
-          const lv_coord_t pad_h = 8;
-          const lv_coord_t pad_v = 5;
-          lv_coord_t bubble_width = display_size.x + pad_h * 2;
-          if (bubble_width < 40) bubble_width = 40;
-          if (bubble_width > bubble_max_width) bubble_width = bubble_max_width;
-
-          lv_obj_t *row = lv_obj_create(list);
-          lv_obj_set_width(row, lv_pct(100));
-          lv_obj_set_height(row, LV_SIZE_CONTENT);
-          lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);
-          lv_obj_set_style_border_width(row, 0, 0);
-          lv_obj_set_style_pad_all(row, 0, 0);
-          lv_obj_set_style_shadow_width(row, 0, 0);
-          lv_obj_set_style_radius(row, 0, 0);
-          lv_obj_set_style_pad_left(row, 8, 0);
-          lv_obj_set_style_pad_right(row, 8, 0);
-          lv_obj_set_style_pad_row(row, 2, 0);
-          lv_obj_set_scrollable(row, false);
-          lv_obj_set_flex_flow(row, LV_FLEX_FLOW_COLUMN);
-          lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START,
-                                is_self ? LV_FLEX_ALIGN_END : LV_FLEX_ALIGN_START,
-                                LV_FLEX_ALIGN_START);
-
-          if (!is_self) {
-            lv_obj_t *sender_label = lv_label_create(row);
-            lv_label_set_text(sender_label, sender.c_str());
-            lv_obj_set_style_text_font(sender_label, chinese_font14, 0);
-            lv_obj_set_style_text_color(sender_label, lv_color_hex(0x8A9099), 0);
-          }
-
-          lv_obj_t * bubble = lv_obj_create(row);
-          lv_obj_set_width(bubble, bubble_width);
-          lv_obj_set_height(bubble, LV_SIZE_CONTENT);
-          lv_obj_set_scrollable(bubble, false);
-          lv_obj_set_scrollbar_mode(bubble, LV_SCROLLBAR_MODE_OFF);
-          lv_obj_set_scroll_dir(bubble, LV_DIR_NONE);
-          lv_obj_set_style_radius(bubble, 12, 0);
-          bool outlined = has_recolor || !is_self;
-          lv_obj_set_style_border_width(bubble, outlined ? 1 : 0, 0);
-          lv_obj_set_style_border_color(bubble, lv_color_hex(0xE7E9EC), 0);
-          lv_obj_set_style_pad_ver(bubble, pad_v, 0);
-          lv_obj_set_style_pad_hor(bubble, pad_h, 0);
-          lv_obj_set_style_shadow_width(bubble, 0, 0);
-          lv_obj_set_style_bg_color(bubble,
-                                    has_recolor ? lv_color_hex(0xFFFFFF)
-                                                : (is_self ? lv_color_hex(0x1F95F6) : lv_color_hex(0xFFFFFF)),
-                                    0);
-          lv_obj_set_style_text_color(bubble,
-                                      has_recolor ? lv_color_hex(0x111111)
-                                                  : (is_self ? lv_color_hex(0xFFFFFF) : lv_color_hex(0x1F2328)),
-                                      0);
-          lv_obj_set_flex_flow(bubble, LV_FLEX_FLOW_COLUMN);
-          lv_obj_set_flex_align(bubble, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-
-          lv_obj_t * meta_label = lv_label_create(bubble);
-          lv_label_set_text(meta_label, meta.c_str());
-          lv_obj_set_hidden(meta_label, true);
-
-          lv_obj_t * content_label = lv_label_create(bubble);
-          lv_obj_set_width(content_label, bubble_width - pad_h * 2);
-          lv_label_set_text(content_label, display.c_str());
-          lv_label_set_long_mode(content_label, LV_LABEL_LONG_WRAP);
-          lv_obj_set_style_text_font(content_label, chinese_font14, 0);
-          lv_obj_set_style_text_color(content_label,
-                                      has_recolor ? lv_color_hex(0x111111)
-                                                  : (is_self ? lv_color_hex(0xFFFFFF) : lv_color_hex(0x1F2328)),
-                                      0);
-          lv_label_set_recolor(content_label, true);
-
-          lv_obj_t * raw_label = lv_label_create(bubble);
-          lv_label_set_text(raw_label, content.c_str());
-          lv_obj_set_hidden(raw_label, true);
-
-          lv_obj_add_event_cb(bubble, [](lv_event_t * e) {
-            lv_obj_t * target = static_cast<lv_obj_t *>(lv_event_get_target(e));
-            if (target == nullptr || lv_obj_get_child_cnt(target) < 3) return;
-            lv_obj_t * meta_obj = lv_obj_get_child(target, 0);
-            lv_obj_t * raw_obj = lv_obj_get_child(target, 2);
-            const char * meta_txt = meta_obj ? lv_label_get_text(meta_obj) : nullptr;
-            const char * content_txt = raw_obj ? lv_label_get_text(raw_obj) : nullptr;
-            if (content_txt == nullptr) return;
-
-            std::string sender;
-            if (meta_txt != nullptr) {
-              std::string meta_str = meta_txt;
-              size_t pos = meta_str.find(" · ");
-              sender = pos == std::string::npos ? meta_str : meta_str.substr(0, pos);
-              if (sender == "我") sender = id(uid);
-            }
-            id(message_open_action_menu)->execute(sender, std::string(content_txt));
-          }, LV_EVENT_LONG_PRESSED, nullptr);
-
+          lv_obj_move_to_index(row, -1);
           lv_obj_update_layout(row);
 
           if (id(chat_public_total_messages) < 200) id(chat_public_total_messages)++;
           if (id(chat_public_render_limit) < 25) id(chat_public_render_limit) = 25;
-          while (lv_obj_get_child_cnt(list) > (uint32_t)(id(chat_public_render_limit) + 30)) {
-            lv_obj_t * oldest = lv_obj_get_child(list, 1);
+          while (lv_obj_get_child_cnt(list) > row_cap) {
+            lv_obj_t *oldest = lv_obj_get_child(list, 1);
             if (oldest == nullptr) break;
             lv_obj_del(oldest);
           }
@@ -1395,6 +1501,7 @@ script:
             if (!msg_date.empty() && msg_date != last_date) {
               last_date = msg_date;
               lv_obj_t *sep_row = lv_obj_create(list);
+              lv_obj_set_user_data(sep_row, (void *) 2);  // 2 = 日期分隔行（不复用）
               lv_obj_set_width(sep_row, lv_pct(100));
               lv_obj_set_height(sep_row, 22);
               lv_obj_set_style_bg_opa(sep_row, LV_OPA_TRANSP, 0);
@@ -1432,6 +1539,7 @@ script:
             if (bubble_width > bubble_max_width) bubble_width = bubble_max_width;
 
             lv_obj_t * row = lv_obj_create(list);
+            lv_obj_set_user_data(row, (void *) 1);  // 1 = 消息行（可被 append_visible 复用）
             lv_obj_set_width(row, lv_pct(100));
             lv_obj_set_height(row, LV_SIZE_CONTENT);
             lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);
@@ -1626,6 +1734,7 @@ script:
             if (!msg_date.empty() && msg_date != last_date) {
               last_date = msg_date;
               lv_obj_t *sep_row = lv_obj_create(list);
+              lv_obj_set_user_data(sep_row, (void *) 2);  // 2 = 日期分隔行（不复用）
               lv_obj_set_width(sep_row, lv_pct(100));
               lv_obj_set_height(sep_row, 22);
               lv_obj_set_style_bg_opa(sep_row, LV_OPA_TRANSP, 0);
@@ -1663,6 +1772,7 @@ script:
             if (bubble_width > bubble_max_width) bubble_width = bubble_max_width;
 
             lv_obj_t *row = lv_obj_create(list);
+            lv_obj_set_user_data(row, (void *) 1);  // 1 = 消息行（可被 append_visible 复用）
             lv_obj_set_width(row, lv_pct(100));
             lv_obj_set_height(row, LV_SIZE_CONTENT);
             lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);
@@ -1679,12 +1789,13 @@ script:
                                   is_self ? LV_FLEX_ALIGN_END : LV_FLEX_ALIGN_START,
                                   LV_FLEX_ALIGN_START);
 
-            if (!is_self) {
-              lv_obj_t *sender_label = lv_label_create(row);
-              lv_label_set_text(sender_label, sender.c_str());
-              lv_obj_set_style_text_font(sender_label, chinese_font14, 0);
-              lv_obj_set_style_text_color(sender_label, lv_color_hex(0x8A9099), 0);
-            }
+            // 结构固定为 [sender_label, bubble]：自己发的只是把 sender_label 隐藏，
+            // 这样 append_visible 复用整行时子对象位置不会变
+            lv_obj_t *sender_label = lv_label_create(row);
+            lv_label_set_text(sender_label, sender.c_str());
+            lv_obj_set_style_text_font(sender_label, chinese_font14, 0);
+            lv_obj_set_style_text_color(sender_label, lv_color_hex(0x8A9099), 0);
+            lv_obj_set_hidden(sender_label, is_self);
 
             lv_obj_t * bubble = lv_obj_create(row);
             lv_obj_set_width(bubble, bubble_width);

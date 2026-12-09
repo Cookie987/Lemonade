@@ -1598,6 +1598,10 @@ script:
                   }
                   if (icons[i].obj != nullptr) {
                     Helper::stop_wiggle(icons[i].obj);
+                    // 先断开控件对 media 图标缓存的引用，下面 icon_cache_purge() 才能安全释放。
+                    // 必须显式 cast 成 const void*：ESPHome 还给 lv_image_set_src 加了一个
+                    // (lv_obj_t*, image::Image*) 重载，传 nullptr 会二义。
+                    lv_img_set_src(icons[i].obj, static_cast<const void *>(nullptr));
                     lv_obj_del_async(icons[i].obj);
                   }
                   icons[i] = {nullptr, nullptr, nullptr, nullptr, 0, 0};
@@ -1621,6 +1625,11 @@ script:
                   builtin.title = icons[i].title;
                   lemonade::home().add(builtin);
                 }
+                // 重建图标前清空图标缓存：卸载/更新应用后旧图标会一直占着预算，
+                // 不清的话新图标全是「缓存已满 → 回落文件源」。上面循环已经把所有
+                // 动态图标控件的 src 置空（不再引用缓存里的 Image），所以此刻清空安全；
+                // 新图标由 build_tiles 重新解码。
+                lemonade::media::icon_cache_purge();
                 build_tiles(st, tile_appcenter);
                 apply_slots(st);
 

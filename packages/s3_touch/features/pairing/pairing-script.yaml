@@ -1,0 +1,155 @@
+# 配对流程的状态与重试逻辑。
+#
+# 设计要点：
+#   - 码由设备生成（6 位），只在屏幕上显示；服务端只存码的 HMAC。
+#   - 窗口由设备主人在网页端开启（默认 10 分钟，见 CREDENTIAL_PAIRING_WINDOW_MINUTES）。
+#   - 设备在窗口期内每 10s 重试一次，最多 30 次；失败不关闭窗口，弱网也能补上。
+#   - 成功后服务端换发新 token，旧 token 立即失效；设备先落盘再重连。
+globals:
+  - id: mqtt_pair_code
+    type: std::string
+    restore_value: no
+    initial_value: '""'
+  # 每次开机只弹一次「需要重新配对」，避免 403 变成通知风暴
+  - id: mqtt_pair_prompted
+    type: bool
+    restore_value: no
+    initial_value: 'false'
+  - id: mqtt_pair_ok
+    type: bool
+    restore_value: no
+    initial_value: 'false'
+
+script:
+  # 生成新码并进入配对页
+  - id: pairing_begin
+    mode: restart
+    then:
+      - lambda: |-
+          char code[7];
+          snprintf(code, sizeof(code), "%06u", (unsigned) (esphome::random_uint32() % 1000000u));
+          id(mqtt_pair_code) = std::string(code);
+          id(mqtt_pair_ok) = false;
+          lv_label_set_text(id(lbl_pair_code), code);
+          lv_label_set_text(id(lbl_pair_status), "等待网页端授权…");
+          ESP_LOGW("MQTT_Pair", "Pairing started, code shown on screen");
+      - lvgl.page.show:
+          id: page_pairing
+          animation: FADE_IN
+          time: 200ms
+      - script.execute: pairing_poll
+
+  # 窗口期内轮询：30 次 × 10s
+  - id: pairing_poll
+    mode: restart
+    then:
+      - repeat:
+          count: 30
+          then:
+            - script.execute: pairing_try_register
+            - delay: 10s
+      - lambda: |-
+          if (!id(mqtt_pair_ok)) {
+            lv_label_set_text(id(lbl_pair_status), "授权超时，请重新配对");
+            ESP_LOGW("MQTT_Pair", "Pairing window expired");
+          }
+
+  # 带配对码请求换发密钥
+  - id: pairing_try_register
+    mode: restart
+    then:
+      - http_request.send_async:
+          method: POST
+          id: http_request_component
+          url: ${c987_mqtt_register_url}
+          request_headers:
+            Content-Type: application/json
+          body: !lambda |-
+            return std::string("{\"mac\":\"") + id(text_sensor_mac_address).state +
+                   std::string("\",\"firmware_version\":\"${lemonade_version}\",\"pair_code\":\"") +
+                   id(mqtt_pair_code) + std::string("\"}");
+          capture_response: true
+          max_response_buffer_size: 2kB
+          on_response:
+            then:
+              - lambda: |-
+                  id(mqtt_pair_ok) = false;
+                  auto status = response->status_code;
+                  JsonDocument doc;
+                  DeserializationError err = deserializeJson(doc, body);
+                  if (status == 200 && !err) {
+                    std::string username = doc["mqtt_username"] | "";
+                    std::string token = doc["mqtt_token"] | "";
+                    if (username.empty() || token.empty()) {
+                      lv_label_set_text(id(lbl_pair_status), "服务器响应异常");
+                      return;
+                    }
+                    // 先落盘再重连：断电也不会丢新密钥
+                    JsonDocument save;
+                    save["mqtt_username"] = username;
+                    save["mqtt_token"] = token;
+                    std::ofstream f("/data/mqtt_credentials.json", std::ios::trunc);
+                    serializeJson(save, f);
+                    f.close();
+                    id(mqtt_credential_username) = username;
+                    id(mqtt_credential_token) = token;
+                    id(mqtt_credential_registered) = true;
+                    id(mqtt_pair_ok) = true;
+                    lv_label_set_text(id(lbl_pair_status), "配对成功，正在重连…");
+                    ESP_LOGI("MQTT_Pair", "Credential rotated, reconnecting with new token");
+                  } else if (err) {
+                    lv_label_set_text(id(lbl_pair_status), "服务器响应异常");
+                  } else {
+                    std::string err_code = doc["error"] | "";
+                    std::string msg = "等待网页端授权…";
+                    if (err_code == "invalid_pair_code") {
+                      msg = "配对码不正确";
+                    } else if (err_code == "too_many_attempts") {
+                      msg = "尝试过多，请稍后再试";
+                    } else if (err_code == "credential_reissue_requires_approval") {
+                      msg = "请先在网页端授权";
+                    }
+                    lv_label_set_text(id(lbl_pair_status), msg.c_str());
+                    ESP_LOGW("MQTT_Pair", "Pairing not ready: %s", err_code.c_str());
+                  }
+              - if:
+                  condition:
+                    lambda: 'return id(mqtt_pair_ok);'
+                  then:
+                    - script.stop: pairing_poll
+                    - lambda: |-
+                        id(mqtt_client).disable();
+                        id(mqtt_client).set_username(id(mqtt_credential_username));
+                        id(mqtt_client).set_password(id(mqtt_credential_token));
+                    - delay: 500ms
+                    - lambda: |-
+                        id(mqtt_client).enable();
+                        lv_label_set_text(id(lbl_pair_status), "配对成功，正在重新连接…");
+                        ESP_LOGI("MQTT_Pair", "Credential rotated successfully");
+                    # 让成功提示留在屏上，用户能看清结果再回主页
+                    # 注意：show_notification 第 2 个参数是「后缀匹配」，空串表示新建通知条
+                    - lambda: |-
+                        id(show_notification)->execute("配对成功，建议重启设备", "", 5000);
+                    - delay: 1600ms
+                    - lambda: |-
+                        id(mqtt_pair_code) = "";
+                        id(mqtt_pair_ok) = false;
+                        id(mqtt_pair_prompted) = false;
+                    - lvgl.page.show:
+                        id: page_main
+                        animation: FADE_OUT
+                        time: 300ms
+
+  # 用户放弃配对
+  - id: pairing_cancel
+    mode: restart
+    then:
+      - script.stop: pairing_poll
+      - lambda: |-
+          id(mqtt_pair_code) = "";
+          id(mqtt_pair_ok) = false;
+          ESP_LOGI("MQTT_Pair", "Pairing cancelled by user");
+      - lvgl.page.show:
+          id: page_main
+          animation: FADE_OUT
+          time: 200ms

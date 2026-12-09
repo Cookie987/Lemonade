@@ -14,6 +14,7 @@
 // 只应由主线程调用。
 
 #include <cstdint>
+#include <functional>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -30,6 +31,8 @@ struct Contact {
   std::string last_message;
   std::string last_time;
   std::string last_from;
+  // 最近一次被触碰的 millis()，只用于联系人表满时淘汰最久没动静的那个（不落盘）。
+  uint32_t last_active{0};
 };
 
 class ChatStore {
@@ -70,12 +73,21 @@ class ChatStore {
   const std::vector<Contact> &contacts() const { return this->contacts_; }
   // 加锁拷贝一份：YAML 侧要遍历建 UI 时用这个，避免渲染途中被 MQTT 任务改动
   void snapshot_contacts(std::vector<Contact> *out) const;
-  Contact *find_contact(const std::string &name);
-  const Contact *find_contact(const std::string &name) const;
-  // 不存在则创建（用于收到陌生人的消息）
-  Contact &touch_contact(const std::string &name);
+  // 不要把内部元素的指针/引用交出去：MQTT 任务和 UI 任务并发，vector 一扩容，
+  // 调用方手里的指针就悬空了（写进去就是堆破坏）。对外只给拷贝或在锁内修改的接口。
+  bool has_contact(const std::string &name) const;
+  bool get_contact(const std::string &name, Contact *out) const;
+  // 在锁内修改联系人；create=true 时不存在就新建（超过上限会淘汰最久未活跃的）
+  bool update_contact(const std::string &name, const std::function<void(Contact &)> &fn, bool create = false);
+  // 不存在则创建（用于收到陌生人的消息）；不返回引用，避免调用方跨语句持有
+  bool touch_contact(const std::string &name);
   bool remove_contact(const std::string &name);
   bool any_unread(bool only_favorite) const;
+
+  // 联系人表上限：防止 MQTT 上出现大量不同 sender / 脏数据时无限增长。
+  static constexpr size_t kMaxContacts = 100;
+  // 名字上限（记录里 from 只有 33 字节，更长的名字没法落盘也不该建联系人）
+  static constexpr size_t kMaxContactNameLen = 64;
 
   void mark_contacts_dirty();
   void load_contacts();
@@ -88,6 +100,9 @@ class ChatStore {
   void migrate_legacy_();
   void import_legacy_history_(const std::string &abs_path, const std::string &rel_target);
   bool write_contacts_locked_();
+  long find_index_locked_(const std::string &name) const;
+  // 满员时淘汰 last_active 最小的那个（全为 0 时淘汰最老的）
+  void make_room_locked_();
 
   mutable std::mutex mutex_;
   bool ready_{false};

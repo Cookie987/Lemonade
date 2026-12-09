@@ -7,8 +7,9 @@ lemonade:
     sd_root: /sdcard/var
     internal_root: /data
   media:
-    # 应用图标（PNG）缓存预算，超出后图标回落成 LVGL 文件源
-    # 单个 96x96 图标约 27KB（RGB565+alpha），768KB 够 20 多个应用
+    # 应用图标（PNG）缓存预算，超出后图标回落成 LVGL 文件源（滚动时会实时解码，明显发卡）。
+    # 单个 96x96 图标约 27KB（RGB565+alpha），768KB 够 20 多个应用，保持全量常驻。
+    # 桌面重建时会调 media::icon_cache_purge()，所以换一批应用不会永久占着预算。
     image_cache_bytes: 786432
   home:
     app_dir: /sdcard/opt
@@ -206,25 +207,28 @@ esp32:
       loop_task_stack_size: 16384
     sdkconfig_options:
       CONFIG_FATFS_API_ENCODING_UTF_8: y
+      CONFIG_FATFS_LFN_HEAP: y
       CONFIG_PM_ENABLE: y
       CONFIG_PM_DFS_INIT_AUTO: y
-      CONFIG_FATFS_LFN_HEAP: y
       CONFIG_SPIRAM_USE_MALLOC: y
       CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL: '49152'
-      CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL: '256'
+      CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL: '512'
+      CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY: y
+      # CONFIG_SPIRAM_FETCH_INSTRUCTIONS: ys
+      CONFIG_SPIRAM_TIMING_TUNING_POINT_VIA_TEMPERATURE_SENSOR: n
       CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC: y
       CONFIG_MBEDTLS_HARDWARE_MPI: y
       CONFIG_MBEDTLS_DYNAMIC_BUFFER: y
       CONFIG_MBEDTLS_DYNAMIC_FREE_CONFIG_DATA: y
-      CONFIG_SPIRAM_FETCH_INSTRUCTIONS: y
       CONFIG_BT_ENABLED: y
       CONFIG_BT_NIMBLE_ENABLED: y
       CONFIG_BT_NIMBLE_MEM_ALLOC_MODE_EXTERNAL: y
-      CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM: '6'
+      CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM: '8'
       CONFIG_ESP_WIFI_STATIC_TX_BUFFER_NUM: '6'
-      CONFIG_ESP_WIFI_RX_BA_WIN: '12'
+      CONFIG_ESP_WIFI_RX_BA_WIN: '16'
+      CONFIG_LWIP_TCP_WND_DEFAULT: '28720'
+      CONFIG_LWIP_TCP_RECVMBOX_SIZE: '12'
       CONFIG_ESP_WIFI_SLP_IRAM_OPT: y
-      CONFIG_SPIRAM_TIMING_TUNING_POINT_VIA_TEMPERATURE_SENSOR: n
 
 psram:
   mode: octal

@@ -60,8 +60,9 @@ void PinyinImeComponent::unload() {
   this->decoder_ = nullptr;
   this->tier_ = DictTier::TIER_NONE;
   this->cand_buf_.clear();
-  this->cand_ptrs_.clear();
   this->preedit_buf_.clear();
+  this->preedit_key_.clear();
+  this->cand_ptrs_.clear();
 }
 
 DictTier PinyinImeComponent::pick_tier_for_free_(size_t free_b, size_t big_b) const {
@@ -111,20 +112,32 @@ DictTier PinyinImeComponent::load_now() {
       ESP_LOGD(TAG, "档位 %u 没有文件", (unsigned) tier);
       continue;
     }
-    std::string err;
-    const uint32_t start = millis();
-    if (!this->dict_.load(path, err, this->psram_limit_)) {
+    /*PSRAM 偏紧时先装「不带 bigram」的版本：BIGRAM 段在文件末尾，跳过它
+     *能少占 100KB+（high 档 745KB → 636KB），代价是整句正确率掉几个点。
+     *先试带 bigram 的，装不下再退。*/
+    bool want_bigram = free_b >= (size_t) (BIGRAM_MIN_FREE_KB * 1024);
+    for (int attempt = 0; attempt < 2; attempt++) {
+      std::string err;
+      const uint32_t start = millis();
+      if (this->dict_.load(path, err, this->psram_limit_, want_bigram)) {
+        delete this->decoder_;
+        this->decoder_ = new PinyinDecoder(this->dict_);
+        this->tier_ = tier;
+        this->last_error_.clear();
+        ESP_LOGI(TAG, "装载 %s（%u 词，%u KB，bigram %u，%u ms）", path.c_str(),
+                 (unsigned) this->dict_.word_count(), (unsigned) (this->dict_.size_bytes() / 1024),
+                 (unsigned) this->dict_.bigram_count(), (unsigned) (millis() - start));
+        return tier;
+      }
       this->last_error_ = path + ": " + err;
+      if (want_bigram) {
+        ESP_LOGW(TAG, "带 bigram 装不下（%s），改试精简版", err.c_str());
+        want_bigram = false;
+        continue;
+      }
       ESP_LOGW(TAG, "装载失败 %s", this->last_error_.c_str());
-      continue;
+      break;
     }
-    delete this->decoder_;
-    this->decoder_ = new PinyinDecoder(this->dict_);
-    this->tier_ = tier;
-    this->last_error_.clear();
-    ESP_LOGI(TAG, "装载 %s（%u 词，%u KB，%u ms）", path.c_str(), (unsigned) this->dict_.word_count(),
-             (unsigned) (this->dict_.size_bytes() / 1024), (unsigned) (millis() - start));
-    return tier;
   }
   this->last_error_ = "没有可用的词库文件";
   return DictTier::TIER_NONE;
@@ -193,7 +206,14 @@ int PinyinImeComponent::provider_candidates(const char *pinyin, const char **out
 
   /*返回的指针要活到下一次调用，所以字符串放成员里。*/
   self->cand_buf_.clear();
-  int n = self->decoder_->candidates(pinyin, self->cand_buf_, max);
+  DecodeResult best;
+  int n = self->decoder_->candidates(pinyin, self->cand_buf_, max, &best);
+  /*顺手把预编辑文本算出来缓存：键盘同一轮里紧接着会调 preedit，拼音没变就
+   *直接复用这次 beam 的结果，长输入能省掉整整一遍解码（约一半耗时）。*/
+  self->preedit_key_.assign(pinyin);
+  if (!self->decoder_->format_preedit(pinyin, best, self->preedit_buf_)) {
+    self->decoder_->segment(pinyin, self->preedit_buf_);
+  }
   if (n <= 0) return 0;
   self->cand_ptrs_.clear();
   self->cand_ptrs_.reserve(self->cand_buf_.size());
@@ -213,7 +233,13 @@ const char *PinyinImeComponent::provider_preedit(const char *pinyin, void *user)
    *分词显示只是帮着看清 IME 把音节切在哪。
    *
    *分词边界必须来自**实际解码路径**：之前用独立的最长匹配，`nier` 会显示成
-   *`nie'r` 而候选是「你而」（ni+er），显示和候选互相矛盾。*/
+   *`nie'r` 而候选是「你而」（ni+er），显示和候选互相矛盾。
+   *
+   *候选回调刚跑过同一次 beam 并把结果缓存下来，拼音没变就直接返回，
+   *省掉长输入的第二次完整解码。*/
+  if (self->preedit_key_ == pinyin) {
+    return self->preedit_buf_.empty() ? nullptr : self->preedit_buf_.c_str();
+  }
   self->preedit_buf_.clear();
   if (!self->decoder_->preedit(pinyin, self->preedit_buf_)) return nullptr;
   return self->preedit_buf_.c_str();

@@ -21,6 +21,10 @@ enum class DictTier : uint8_t {
   TIER_HIGH = 3,   // ~835KB
 };
 
+/** 空闲 PSRAM 低于这个值时，装载时跳过 BIGRAM 段（省 100KB+，整句掉几个点）。
+ * 1638KB = 1.6MB，正是「8 个应用在跑」时的典型空闲量。 */
+constexpr size_t BIGRAM_MIN_FREE_KB = 1900;
+
 /**
  * 拼音输入法引擎：加载 SD 上的 dict.bin 到 PSRAM，给 LVGL 键盘提供候选。
  *
@@ -96,6 +100,9 @@ class PinyinImeComponent : public Component {
   mutable std::vector<std::string> cand_buf_;
   mutable std::vector<const char *> cand_ptrs_;
   mutable std::string preedit_buf_;
+  /** preedit_buf_ 对应的拼音；键盘同一轮会先问候选再问预编辑，
+   *拼音没变时复用同一次 beam 的结果。 */
+  mutable std::string preedit_key_;
 };
 
 }  // namespace pinyin_ime

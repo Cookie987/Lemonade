@@ -56,7 +56,8 @@ class PinyinDecoder {
    * 句子，因为候选条上点一下就是整句上屏。
    * @return 实际写入 out 的个数
    */
-  int candidates(const char *pinyin, std::vector<std::string> &out, int max) const;
+  int candidates(const char *pinyin, std::vector<std::string> &out, int max,
+                 DecodeResult *best = nullptr) const;
 
   /**
    * 把拼音按音节切开、用单引号连起来，供预编辑区显示（jintian → jin'tian）。
@@ -70,6 +71,9 @@ class PinyinDecoder {
    * 解不出来（尾部半截、纯缩写）时才退回到 `segment()` 的最长匹配。
    */
   bool preedit(const char *pinyin, std::string &out) const;
+
+  /** 用已有的解码结果拼预编辑文本，省掉再跑一遍 beam。 */
+  bool format_preedit(const char *pinyin, const DecodeResult &r, std::string &out) const;
 
  private:
   static constexpr int MAX_PINYIN = 64;
@@ -145,6 +149,10 @@ class PinyinDecoder {
   void dfs_edges_(const char *pinyin, int pos, int n, uint8_t depth, uint16_t *cur, uint8_t cur_len,
                   uint8_t initials, uint16_t prev_syl, EdgeCand *out, int &cnt, int cap) const;
   int enumerate_edges_(const char *pinyin, int pos, int n, uint16_t prev_syl, Edge *edges, int max) const;
+  /** 这个位置的首字母展开是否需要「上一个音节」的上下文（没有完整音节可走时为真）。 */
+  bool needs_syllable_context_(const char *pinyin, int pos, int n) const;
+  /** 整段是否恰好是一个音节，返回音节 id（否则 0xFFFF）。 */
+  uint16_t whole_syllable_(const char *pinyin, int n) const;
   bool run_beam_(const char *pinyin, std::vector<std::vector<State>> &states) const;
   void trace_(const std::vector<std::vector<State>> &states, int pos, int idx, DecodeResult &out) const;
 

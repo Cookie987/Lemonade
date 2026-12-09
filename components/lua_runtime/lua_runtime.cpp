@@ -126,7 +126,9 @@ static std::unordered_set<std::string> g_app_pause_sent;
 // memory. They are only stopped (Lua VM + widgets freed) when free PSRAM drops below
 // APP_LOW_PSRAM_BYTES, and then only the oldest background app, one per loop.
 static constexpr uint32_t APP_BACKGROUND_PAUSE_MS = 3000;
-static constexpr size_t APP_LOW_PSRAM_BYTES = 1024 * 1024;
+// 停后台应用的水位：剩余 PSRAM 低于它才动手。1 MB 时经常出现"所有应用都停了、剩余还是很少"
+// ——说明占内存的已经不是应用，停它们既救不回多少又让切回变慢，所以降到 0.5 MB，只做兜底。
+static constexpr size_t APP_LOW_PSRAM_BYTES = 512 * 1024;
 static const char *CTX_KEY = "lua_runtime.ctx";
 static const char *ABORT_GEN_KEY = "lua_runtime.abort_generation";
 static volatile bool g_ota_active = false;
@@ -351,6 +353,18 @@ static bool is_main_script(const std::string &path) {
   static const char *suffix = "/main.lua";
   const size_t n = 9;
   return path.size() >= n && path.compare(path.size() - n, n, suffix) == 0;
+}
+
+// 出错时的处理：只有 main.lua 的错误值得占用应用页面。
+// init.lua 是辅助脚本（预加载/初始化），失败后主脚本照样会把 UI 建起来，
+// 画在页面上的错误页会被盖住，只留下黑底和主题圆角的残影 —— 所以只写日志。
+static void report_script_error(const std::string &path, const std::string &message) {
+  if (is_main_script(path)) {
+    show_lua_error_on_app_page(path, message);
+  } else {
+    ESP_LOGE(TAG, "Lua script error (log only, not the main script): %s: %s", path.c_str(),
+             message.c_str());
+  }
 }
 
 static void register_ctx(const std::string &path, RtosContext *ctx) {
@@ -1583,7 +1597,9 @@ void LuaRuntime::update_app_lifecycle() {
   if (oldest.empty()) return;
   for (const auto &path : tasks) {
     if (app_dir_of_script(path) == oldest) {
-      ESP_LOGW(TAG, "PSRAM low, stopping background app: %s", path.c_str());
+      ESP_LOGW(TAG, "PSRAM low, stopping background app: %s (free=%uK largest=%uK)", path.c_str(),
+               (unsigned) (heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) / 1024),
+               (unsigned) (heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) / 1024));
       stop_app_script(path);
       last_low_mem_stop = now;
       g_app_pause_sent.erase(oldest);
@@ -1815,7 +1831,7 @@ bool LuaRuntime::run_file(const std::string &path) {
     std::string reason;
     if (!lua_manifest_api_supported(manifest, reason)) {
       ESP_LOGE(TAG, "Lua app requires newer API: %s (%s)", path.c_str(), reason.c_str());
-      show_lua_error_on_app_page(path, "该应用需要更新版本的系统（" + reason + "）。");
+      report_script_error(path, "该应用需要更新版本的系统（" + reason + "）。");
       return false;
     }
   }
@@ -1864,7 +1880,7 @@ bool LuaRuntime::run_file(const std::string &path) {
     lua_close(L);
     unregister_ctx(path);
     rtos_cleanup(ctx);
-    show_lua_error_on_app_page(path, error_message);
+    report_script_error(path, error_message);
     return false;
   }
 
@@ -1889,7 +1905,7 @@ bool LuaRuntime::run_file(const std::string &path) {
     unregister_ctx(path);
     rtos_cleanup(ctx);
     if (!expected_abort) {
-      show_lua_error_on_app_page(path, error_message);
+      report_script_error(path, error_message);
     }
     return false;
   }

@@ -24,8 +24,9 @@ constexpr uint32_t SYL_ENTRY_SIZE = 9;                             // u8 len + c
  * 和 Python 的 zlib.crc32 一致。不用 esp_crc32_le 是因为它的初值/终值约定
  * 与 zlib 不同，容易对不上；1MB 用半字节表大约 30ms，只在装载时跑一次。
  */
-uint32_t crc32_std(const uint8_t *data, size_t len) {
-  uint32_t crc = 0xFFFFFFFFu;
+uint32_t crc32_begin() { return 0xFFFFFFFFu; }
+
+uint32_t crc32_update(uint32_t crc, const uint8_t *data, size_t len) {
   static const uint32_t table[16] = {
       0x00000000u, 0x1DB71064u, 0x3B6E20C8u, 0x26D930ACu, 0x76DC4190u, 0x6B6B51F4u, 0x4DB26158u, 0x5005713Cu,
       0xEDB88320u, 0xF00F9344u, 0xD6D6A3E8u, 0xCB61B38Cu, 0x9B64C2B0u, 0x86D3D2D4u, 0xA00AE278u, 0xBDBDF21Cu,
@@ -35,7 +36,13 @@ uint32_t crc32_std(const uint8_t *data, size_t len) {
     crc = (crc >> 4) ^ table[crc & 0x0F];
     crc = (crc >> 4) ^ table[crc & 0x0F];
   }
-  return crc ^ 0xFFFFFFFFu;
+  return crc;
+}
+
+uint32_t crc32_end(uint32_t crc) { return crc ^ 0xFFFFFFFFu; }
+
+uint32_t crc32_std(const uint8_t *data, size_t len) {
+  return crc32_end(crc32_update(crc32_begin(), data, len));
 }
 }  // namespace
 
@@ -65,7 +72,7 @@ void ImeDict::unload() {
   this->bigram_count_ = 0;
 }
 
-bool ImeDict::load(const std::string &path, std::string &error, size_t psram_cap) {
+bool ImeDict::load(const std::string &path, std::string &error, size_t psram_cap, bool want_bigram) {
   this->unload();
 
   FILE *f = fopen(path.c_str(), "rb");
@@ -93,30 +100,84 @@ bool ImeDict::load(const std::string &path, std::string &error, size_t psram_cap
   }
   rewind(f);
 
-  uint8_t *blob = (uint8_t *) heap_caps_malloc((size_t) sz, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  /*先只读 64 字节头，拿到 BIGRAM 段的起点。BIGRAM 永远在文件末尾，
+   *所以不装它的时候只要读前面那段就够了 —— PSRAM 紧张时能省下 100KB+，
+   *而候选质量只掉几个点（详见 docs/ime-pinyin-improvement.md）。*/
+  uint8_t hdr[HEADER_SIZE];
+  if (fread(hdr, 1, HEADER_SIZE, f) != HEADER_SIZE) {
+    fclose(f);
+    error = "读头部失败";
+    return false;
+  }
+  size_t keep = (size_t) sz;
+  uint32_t bigram_off = rd32(hdr + 56);
+  if (!want_bigram && bigram_off >= HEADER_SIZE && bigram_off < (uint32_t) sz) {
+    keep = bigram_off;
+  }
+
+  uint8_t *blob = (uint8_t *) heap_caps_malloc(keep, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   if (blob == nullptr) {
     fclose(f);
     error = "PSRAM 分配失败";
     return false;
   }
-  size_t got = fread(blob, 1, (size_t) sz, f);
-  fclose(f);
-  if (got != (size_t) sz) {
+  memcpy(blob, hdr, HEADER_SIZE);
+  size_t got = HEADER_SIZE + fread(blob + HEADER_SIZE, 1, keep - HEADER_SIZE, f);
+  if (got != keep) {
+    fclose(f);
     heap_caps_free(blob);
     error = "读取不完整";
     return false;
   }
 
+  if (keep < (size_t) sz) {
+    /*截断后头部里的 bigram 偏移要清掉，否则校验会认为越界；
+     *CRC 覆盖的是整个 body，所以剩下的尾巴还要流式读一遍算进去。
+     *用 1KB 栈缓冲，不占堆。*/
+    uint32_t zero = 0;
+    memcpy(blob + 56, &zero, 4);
+    uint32_t crc = crc32_begin();
+    crc = crc32_update(crc, blob + HEADER_SIZE, keep - HEADER_SIZE);
+    uint8_t chunk[1024];
+    size_t rest = (size_t) sz - keep;
+    while (rest > 0) {
+      size_t want = rest < sizeof(chunk) ? rest : sizeof(chunk);
+      if (fread(chunk, 1, want, f) != want) {
+        fclose(f);
+        heap_caps_free(blob);
+        error = "读取尾巴失败";
+        return false;
+      }
+      crc = crc32_update(crc, chunk, want);
+      rest -= want;
+    }
+    fclose(f);
+    if (crc32_end(crc) != rd32(blob + 60)) {
+      heap_caps_free(blob);
+      error = "CRC 校验失败";
+      return false;
+    }
+  } else {
+    fclose(f);
+    /*完整装载也在这里先校验一次：截断分支已经校验过了，parse_header_ 里
+     *不再重复算 CRC（否则截断的文件必然对不上）。*/
+    if (crc32_std(blob + HEADER_SIZE, keep - HEADER_SIZE) != rd32(blob + 60)) {
+      heap_caps_free(blob);
+      error = "CRC 校验失败";
+      return false;
+    }
+  }
+
   this->blob_ = blob;
-  this->size_ = (size_t) sz;
+  this->size_ = keep;
   if (!this->parse_header_(error)) {
     this->unload();
     return false;
   }
 
-  ESP_LOGI(TAG, "loaded %s: %u words, %u keys, %u bigram, %u bytes", path.c_str(),
+  ESP_LOGI(TAG, "loaded %s: %u words, %u keys, %u bigram, %u/%u bytes", path.c_str(),
            (unsigned) this->word_count_, (unsigned) this->key_count_, (unsigned) this->bigram_count_,
-           (unsigned) this->size_);
+           (unsigned) this->size_, (unsigned) sz);
   return true;
 }
 
@@ -175,9 +236,10 @@ bool ImeDict::parse_header_(std::string &error) {
     return false;
   }
 
-  uint32_t crc_calc = crc32_std(b + HEADER_SIZE, this->size_ - HEADER_SIZE);
-  if (crc_calc != crc_stored) {
-    error = "crc32 不匹配";
+  /*CRC 已经在 load() 里算过（截断装载时也把尾巴流式算进去了），这里不再重复。
+   *crc_stored 仅作为「这个文件带不带 CRC」的标记。*/
+  if (crc_stored == 0) {
+    error = "缺少 crc32";
     return false;
   }
 
@@ -518,3 +580,4 @@ void ImeDict::for_each_key(KeyVisitor cb, void *user) const {
 
 }  // namespace pinyin_ime
 }  // namespace esphome
+

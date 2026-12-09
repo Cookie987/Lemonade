@@ -359,34 +359,61 @@ void ChatStore::snapshot_contacts(std::vector<Contact> *out) const {
   *out = this->contacts_;
 }
 
-Contact *ChatStore::find_contact(const std::string &name) {
-  std::lock_guard<std::mutex> lock(this->mutex_);
-  for (auto &contact : this->contacts_) {
-    if (contact.name == name) return &contact;
+long ChatStore::find_index_locked_(const std::string &name) const {
+  for (size_t i = 0; i < this->contacts_.size(); i++) {
+    if (this->contacts_[i].name == name) return static_cast<long>(i);
   }
-  return nullptr;
+  return -1;
 }
 
-const Contact *ChatStore::find_contact(const std::string &name) const {
-  std::lock_guard<std::mutex> lock(this->mutex_);
-  for (const auto &contact : this->contacts_) {
-    if (contact.name == name) return &contact;
+void ChatStore::make_room_locked_() {
+  if (this->contacts_.size() < kMaxContacts) return;
+  size_t victim = 0;
+  for (size_t i = 1; i < this->contacts_.size(); i++) {
+    if (this->contacts_[i].last_active < this->contacts_[victim].last_active) victim = i;
   }
-  return nullptr;
-}
-
-Contact &ChatStore::touch_contact(const std::string &name) {
-  std::lock_guard<std::mutex> lock(this->mutex_);
-  for (auto &contact : this->contacts_) {
-    if (contact.name == name) return contact;
-  }
-  Contact contact;
-  contact.name = name;
-  this->contacts_.push_back(std::move(contact));
+  ESP_LOGW(TAG, "联系人表已满（%u），淘汰最久未活跃的：%s", (unsigned) this->contacts_.size(),
+           this->contacts_[victim].name.c_str());
+  this->contacts_.erase(this->contacts_.begin() + static_cast<long>(victim));
   this->contacts_dirty_ = true;
   this->contacts_dirty_at_ = esphome::millis();
-  return this->contacts_.back();
 }
+
+bool ChatStore::has_contact(const std::string &name) const {
+  std::lock_guard<std::mutex> lock(this->mutex_);
+  return this->find_index_locked_(name) >= 0;
+}
+
+bool ChatStore::get_contact(const std::string &name, Contact *out) const {
+  if (out == nullptr) return false;
+  std::lock_guard<std::mutex> lock(this->mutex_);
+  const long idx = this->find_index_locked_(name);
+  if (idx < 0) return false;
+  *out = this->contacts_[static_cast<size_t>(idx)];
+  return true;
+}
+
+bool ChatStore::update_contact(const std::string &name, const std::function<void(Contact &)> &fn, bool create) {
+  if (name.empty() || name.size() > kMaxContactNameLen) return false;
+  std::lock_guard<std::mutex> lock(this->mutex_);
+  long idx = this->find_index_locked_(name);
+  if (idx < 0) {
+    if (!create) return false;
+    this->make_room_locked_();
+    Contact contact;
+    contact.name = name;
+    this->contacts_.push_back(std::move(contact));
+    idx = static_cast<long>(this->contacts_.size() - 1);
+    this->contacts_dirty_ = true;
+    this->contacts_dirty_at_ = esphome::millis();
+  }
+  Contact &entry = this->contacts_[static_cast<size_t>(idx)];
+  entry.last_active = esphome::millis();
+  if (fn) fn(entry);
+  return true;
+}
+
+bool ChatStore::touch_contact(const std::string &name) { return this->update_contact(name, nullptr, true); }
 
 bool ChatStore::remove_contact(const std::string &name) {
   {

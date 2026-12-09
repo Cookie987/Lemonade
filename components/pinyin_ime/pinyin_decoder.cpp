@@ -364,13 +364,28 @@ bool PinyinDecoder::run_beam_(const char *pinyin, std::vector<std::vector<State>
 
   for (int pos = 0; pos < n; pos++) {
     if (states[pos].empty()) continue;
-    /*每个状态单独生成边：首字母展开要按「这个词的末音节」排序（`shang` 之后
-     *该先试 周 还是 这），不同状态的上下文不一样。全拼输入用不到缩写分支，
-     *重复生成的开销可以忽略。*/
+
+    /*边枚举是这一步最贵的一环（DFS + 上限 256 条）。首字母展开要按「这个词的
+     *末音节」排序（`shang` 之后先试 周 还是 这），所以含缩写的边与状态有关；
+     *但只要这个位置**有完整音节可走**，DFS 在缩写分支之前就返回了，边和上下文
+     *无关，可以只生成一次给所有状态复用。全拼输入因此回到每个位置枚举一次
+     *（原来是 beam 倍），这是长输入卡顿的主因。*/
+    bool ctx = this->needs_syllable_context_(pinyin, pos, n);
+    Edge *shared = nullptr;
+    int shared_cnt = 0;
+    if (!ctx) {
+      shared = this->edge_list_();
+      shared_cnt = enumerate_edges_(pinyin, pos, n, 0xFFFF, shared, MAX_EDGES_LIVE);
+    }
+
     for (int s = 0; s < (int) states[pos].size(); s++) {
       const State &st = states[pos][s];
-      Edge *edges = this->edge_list_();
-      int ec = enumerate_edges_(pinyin, pos, n, st.last_syl, edges, MAX_EDGES_LIVE);
+      Edge *edges = shared;
+      int ec = shared_cnt;
+      if (ctx) {
+        edges = this->edge_list_();
+        ec = enumerate_edges_(pinyin, pos, n, st.last_syl, edges, MAX_EDGES_LIVE);
+      }
       for (int e = 0; e < ec; e++) {
         const Edge &ed = edges[e];
         int end = pos + ed.used_letters;
@@ -552,41 +567,73 @@ void PinyinDecoder::segment(const char *pinyin, std::string &out) const {
   }
 }
 
+bool PinyinDecoder::format_preedit(const char *pinyin, const DecodeResult &r, std::string &out) const {
+  out.clear();
+  if (r.syl_letters.empty()) return false;
+  size_t n = strlen(pinyin);
+
+  /*整段就是一个音节时不画边界：候选这时候以同音字开头（`chuo` → 戳），
+   *显示成 `chu'o` 会和候选对不上。*/
+  if (this->whole_syllable_(pinyin, (int) n) != 0xFFFF) {
+    out.assign(pinyin);
+    return true;
+  }
+
+  size_t pos = 0;
+  size_t covered = 0;
+  for (uint8_t len : r.syl_letters) covered += len;
+  if (covered != n) return false;
+  bool first = true;
+  for (uint8_t len : r.syl_letters) {
+    if (!first) out.push_back('\'');
+    out.append(pinyin + pos, len);
+    pos += len;
+    first = false;
+  }
+  return !out.empty();
+}
+
 bool PinyinDecoder::preedit(const char *pinyin, std::string &out) const {
   out.clear();
   DecodeResult r;
-  if (decode(pinyin, r) && !r.syl_letters.empty()) {
-    /*按实际解码路径的音节画边界：`nier` 解成 ni|er 就显示 ni'er。
-     *之前用独立的「最长匹配」切分，会和解码结果不一致（显示 nie'r 而候选是
-     *「你而」），用户看到的分词等于在撒谎。*/
-    size_t pos = 0;
-    size_t n = strlen(pinyin);
-    size_t covered = 0;
-    for (uint8_t len : r.syl_letters) covered += len;
-    if (covered == n) {
-      bool first = true;
-      for (uint8_t len : r.syl_letters) {
-        if (!first) out.push_back('\'');
-        out.append(pinyin + pos, len);
-        pos += len;
-        first = false;
-      }
-      return !out.empty();
-    }
-  }
+  if (decode(pinyin, r) && format_preedit(pinyin, r, out)) return true;
   /*解不完整（尾部半截、纯缩写）：退回最长匹配，至少把能切的切开。*/
   segment(pinyin, out);
   return !out.empty();
 }
 
-int PinyinDecoder::candidates(const char *pinyin, std::vector<std::string> &out, int max) const {
+uint16_t PinyinDecoder::whole_syllable_(const char *pinyin, int n) const {
+  if (n < 1 || n > MAX_SYL_LEN || pinyin[0] < 'a' || pinyin[0] > 'z') return 0xFFFF;
+  const SylBucket &bk = syl_buckets_[(pinyin[0] - 'a') * 8 + (n - 1)];
+  for (uint16_t k = 0; k < bk.count; k++) {
+    uint16_t cand = syl_list_[bk.offset + k];
+    if (memcmp(&syl_text_[(size_t) cand * 9], pinyin, (size_t) n) == 0) return cand;
+  }
+  return 0xFFFF;
+}
+
+bool PinyinDecoder::needs_syllable_context_(const char *pinyin, int pos, int n) const {
+  /*和 dfs_edges_ 的判定保持一致：这个位置只要有任何一个完整音节，
+   *DFS 就会在 `if (added > 0) return;` 处返回，根本走不到缩写分支，
+   *边自然与「上一个音节」无关。*/
+  int maxlen = (n - pos) < MAX_SYL_LEN ? (n - pos) : MAX_SYL_LEN;
+  for (int len = maxlen; len >= 1; len--) {
+    const SylBucket &bk = syl_buckets_[(pinyin[pos] - 'a') * 8 + (len - 1)];
+    if (bk.count == 0) continue;
+    for (uint16_t k = 0; k < bk.count; k++) {
+      uint16_t cand = syl_list_[bk.offset + k];
+      if (memcmp(&syl_text_[(size_t) cand * 9], pinyin + pos, (size_t) len) == 0) return false;
+    }
+  }
+  /*没有完整音节：这里会进缩写分支，而且缩写展开依赖上一个音节。*/
+  return true;
+}
+
+int PinyinDecoder::candidates(const char *pinyin, std::vector<std::string> &out, int max,
+                            DecodeResult *best) const {
   out.clear();
   if (max <= 0) return 0;
-  std::vector<std::vector<State>> states;
-  if (!run_beam_(pinyin, states)) return 0;
   int n = (int) strlen(pinyin);
-  const auto &fin = states[n];
-  if (fin.empty()) return 0;
 
   std::vector<std::string> seen;
   auto push = [&](const std::string &s) -> bool {
@@ -598,6 +645,29 @@ int PinyinDecoder::candidates(const char *pinyin, std::vector<std::string> &out,
     return (int) out.size() < max;
   };
 
+  /*整段输入正好是一个音节：先把**这个音节的所有同音字**列出来。
+   *
+   *这一步不能少：`chuo` 既是一个音节、也能切成 `chu`+`o`，而「出哦」这种切法
+   *靠词频会压过所有单字；不特判的话「戳」这种冷门字永远进不了候选（用户反馈
+   *就是打不出「戳」）。真实输入法同样把单音节的同音字排在前面。*/
+  uint16_t whole = this->whole_syllable_(pinyin, n);
+  if (whole != 0xFFFF) {
+    uint32_t ids[SINGLE_SYL_CANDIDATES];
+    int cnt = dict_.lookup(&whole, 1, ids, SINGLE_SYL_CANDIDATES);
+    char buf[64];
+    for (int k = 0; k < cnt && (int) out.size() < max; k++) {
+      size_t w = dict_.word_text(ids[k], buf, sizeof(buf));
+      if (w == 0) continue;
+      std::string s(buf, w);
+      push(s);
+    }
+  }
+
+  std::vector<std::vector<State>> states;
+  if (!run_beam_(pinyin, states)) return (int) out.size();
+  const auto &fin = states[n];
+  if (fin.empty()) return (int) out.size();
+
   /*1) 终点处的 beam 条路径，按分数降序。*/
   std::vector<int> order(fin.size());
   for (size_t i = 0; i < fin.size(); i++) order[i] = (int) i;
@@ -606,8 +676,11 @@ int PinyinDecoder::candidates(const char *pinyin, std::vector<std::string> &out,
   DecodeResult r;
   for (int oi = 0; oi < (int) order.size() && (int) out.size() < max; oi++) {
     trace_(states, n, order[oi], r);
+    /*最优路径顺手交给调用方：上层要拿它画预编辑，不必再跑一遍 beam。*/
+    if (best != nullptr && oi == 0) *best = r;
     if (!r.text.empty() && !push(r.text)) break;
   }
+  if (best != nullptr && best->words.empty() && !fin.empty()) trace_(states, n, order[0], *best);
   if (fin.empty()) return (int) out.size();
 
   /*2) 最优路径的最后一个词换成同音的其他词（最常用的「改最后一个词」）。

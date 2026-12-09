@@ -567,8 +567,9 @@ script:
       - script.execute: security_register_activity
       - script.execute: security_resume_saved_page
 
-  # 用备用密码解锁：进入受限桌面。不管锁屏前停在哪个应用，一律回主页；
-  # 旧通知全部关掉，之后 show_notification 直接丢弃新通知。
+  # 用备用密码解锁：进入受限桌面。锁屏前停在白名单应用（设置/时钟/天气/词典/
+  # 日历/计算器/百词斩）时原地恢复那个页面；其余情况回主页。白名单以外的 Lua
+  # 应用会被停掉，白名单应用保持运行。旧通知全部关掉，之后不再弹新通知。
   - id: security_duress_unlock
     mode: restart
     then:
@@ -581,20 +582,69 @@ script:
           id(security_pin_entry).clear();
           id(security_pattern_entry).clear();
           id(security_status_text).clear();
-          // 锁屏前停着的应用不再恢复，直接从桌面重新开始
-          id(security_resume_page) = id(page_main)->obj;
+
+          // 锁屏前停在白名单应用：留在原页面；否则回主页
+          lv_obj_t *resume = id(security_resume_page);
+          bool allowed = false;
+          if (resume != nullptr && lv_obj_is_valid(resume)) {
+            allowed =
+                resume == id(page_main)->obj ||
+                resume == id(page_timer)->obj ||
+                resume == id(page_weather_forecast)->obj ||
+                resume == id(page_setting_menu)->obj ||
+                resume == id(system_setting_power_page)->obj ||
+                resume == id(system_setting_display_page)->obj ||
+                resume == id(system_setting_sound_page)->obj ||
+                resume == id(system_setting_iot_page)->obj ||
+                resume == id(system_setting_network_page)->obj ||
+                resume == id(system_setting_system_page)->obj ||
+                resume == id(system_setting_bottle_ocean_page)->obj ||
+                resume == id(system_setting_previous_error_page)->obj ||
+                resume == id(system_setting_update_page)->obj ||
+                resume == id(system_setting_storage_page)->obj ||
+                resume == id(system_setting_lua_apps_page)->obj ||
+                resume == id(system_setting_app_manage_page)->obj ||
+                resume == id(system_setting_wifi_config_page)->obj ||
+                resume == id(system_setting_new_wifi_page)->obj ||
+                resume == id(system_setting_security_page)->obj;
+
+            // Lua 应用页：按应用 id/显示名判断是不是白名单
+            if (!allowed && esphome::lua_runtime::is_app_page(resume)) {
+              const std::string dir = esphome::lua_runtime::app_dir_for_page(resume);
+              const size_t slash = dir.find_last_of('/');
+              const std::string pkg =
+                  slash == std::string::npos ? dir : dir.substr(slash + 1);
+              std::string title;
+              for (const auto &app : id(lua).list_apps()) {
+                if (app.dir == dir) {
+                  title = app.name;
+                  break;
+                }
+              }
+              allowed = !dir.empty() && lemonade::home().visible(pkg, title);
+            }
+          }
+          if (!allowed) {
+            id(security_resume_page) = id(page_main)->obj;
+          }
           global_preferences->sync();
-      - lambda: id(lua).abort_all();
+      - lambda: |
+          // 只停白名单以外的 Lua 应用；白名单应用保持运行，不做 abort_all
+          for (const auto &app : id(lua).list_apps()) {
+            const size_t slash = app.dir.find_last_of('/');
+            const std::string pkg =
+                slash == std::string::npos ? app.dir : app.dir.substr(slash + 1);
+            if (!lemonade::home().visible(pkg, app.name)) {
+              id(lua).stop_app(app.dir);
+            }
+          }
       - script.execute: close_all_notifications
       - script.execute: main_screen_apply_app_filter
       - script.execute: security_register_activity
-      - lvgl.page.show:
-          id: page_main
-          animation: FADE_IN
-          time: 200ms
-      - script.execute: statusbar_immersive
+      - script.execute: security_resume_page_core
 
-  - id: security_resume_saved_page
+  # 恢复锁屏前的页面及其状态栏（不含崩溃报告，备用密码解锁也不该弹它）
+  - id: security_resume_page_core
     mode: restart
     then:
       - lambda: |
@@ -622,6 +672,11 @@ script:
           } else {
             id(statusbar_restore)->execute();
           }
+
+  - id: security_resume_saved_page
+    mode: restart
+    then:
+      - script.execute: security_resume_page_core
       - script.execute:
           id: show_previous_crash_report
           force: false

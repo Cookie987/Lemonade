@@ -24,6 +24,7 @@ void register_app_page(const std::string &, lv_obj_t *) {}
 void unregister_app_page(const std::string &) {}
 bool is_active_app_page() { return false; }
 bool is_app_page(lv_obj_t *) { return false; }
+std::string app_dir_for_page(lv_obj_t *) { return {}; }
 bool app_page_topbar_hidden(lv_obj_t *) { return false; }
 bool active_app_topbar_hidden() { return false; }
 void register_lvgl_api(lua_State *, const std::string &) {}
@@ -67,6 +68,11 @@ static std::unordered_map<std::string, bool> g_app_topbar_hidden;
 // its icon is tapped; a not-ready one is shown when the script reports ready (see
 // notify_app_page_ready) instead of showing a half-built page.
 static std::unordered_set<std::string> g_app_ready;
+// App pages that currently show the Lua error screen. release_app_page() must not wipe
+// them: the page is still inside its lv_scr_load_anim() when the script's task exits, so
+// lv_screen_active() still reports the *old* screen and the "never wipe a visible page"
+// guard would otherwise clean the error text away, leaving a blank page.
+static std::unordered_set<std::string> g_error_pages;
 // Launch / foreground bookkeeping for the lifecycle: an app that has just been requested
 // (and has not been foreground yet) is still building its page; stopping it there aborts
 // the launch and can chain into stopping every app under memory pressure.
@@ -279,6 +285,7 @@ static void detach_keyboards(lv_obj_t *obj) {
 // rebuild, so the next launch builds a fresh UI instead of showing a dead one.
 void release_app_page(const std::string &app_dir) {
   bool cancel_launch = false;
+  bool keep_content = false;
   lv_obj_t *page = nullptr;
   ensure_page_lock();
   if (g_page_lock) xSemaphoreTake(g_page_lock, portMAX_DELAY);
@@ -289,12 +296,16 @@ void release_app_page(const std::string &app_dir) {
   // 状态栏隐藏意愿，重建出来的应用会自己重新调 ui.hide_topbar()（如果它需要）。
   g_app_topbar_hidden.erase(app_dir);
   cancel_launch = g_requested_app == app_dir;
+  keep_content = g_error_pages.erase(app_dir) > 0;
   auto it = g_app_pages.find(app_dir);
   if (it != g_app_pages.end()) page = it->second;
   if (g_page_lock) xSemaphoreGive(g_page_lock);
 
   if (cancel_launch) cancel_app_page_launch();
   if (page == nullptr) return;
+  // 错误页要保持原样：此刻页面多半还在 lv_scr_load_anim 里，lv_screen_active() 还是旧屏，
+  // 走下面的 lv_obj_clean() 会把刚画好的错误文字擦掉，只剩黑底。
+  if (keep_content) return;
   lvgl_call_void([page]() {
     if (!lv_obj_is_valid(page)) return;
     if (lv_screen_active() == page) return;  // never wipe a visible page
@@ -325,6 +336,21 @@ bool is_active_app_page() {
 
 bool is_app_page(lv_obj_t *page) {
   return is_registered_app_page(page);
+}
+
+std::string app_dir_for_page(lv_obj_t *page) {
+  if (page == nullptr) return {};
+  ensure_page_lock();
+  if (g_page_lock) xSemaphoreTake(g_page_lock, portMAX_DELAY);
+  std::string dir;
+  for (const auto &entry : g_app_pages) {
+    if (entry.second == page) {
+      dir = entry.first;
+      break;
+    }
+  }
+  if (g_page_lock) xSemaphoreGive(g_page_lock);
+  return dir;
 }
 
 bool app_page_topbar_hidden(lv_obj_t *page) {
@@ -826,6 +852,8 @@ void request_app_page_launch(const std::string &app_dir, lv_obj_t *icon) {
   if (g_page_lock) xSemaphoreTake(g_page_lock, portMAX_DELAY);
   g_requested_app = app_dir;
   g_app_launch_at[app_dir] = lv_tick_get();
+  // 新的一次启动：上一个会话留下的"错误页"标记作废，页面内容该由脚本重新建。
+  g_error_pages.erase(app_dir);
   // Remember which screen was active when the icon was tapped: if the user navigates
   // somewhere else (settings, lock screen, another app) while the UI is still building,
   // the finished page must not steal the screen.
@@ -1789,6 +1817,10 @@ void show_lua_error_on_app_page(const std::string &script_path, const std::strin
   });
 
   // A failed app must become visible even though its script never reported ready.
+  ensure_page_lock();
+  if (g_page_lock) xSemaphoreTake(g_page_lock, portMAX_DELAY);
+  g_error_pages.insert(app_dir);
+  if (g_page_lock) xSemaphoreGive(g_page_lock);
   notify_app_page_ready(app_dir);
 }
 
