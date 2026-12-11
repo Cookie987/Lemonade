@@ -43,8 +43,6 @@ esphome:
     - <mbedtls/base64.h>
     - <fstream>
     - <dirent.h>
-    - <vector>
-    - <algorithm>
     - <NimBLEDevice.h>
     - <esp_private/pm_impl.h>
   on_boot:

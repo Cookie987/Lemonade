@@ -18,6 +18,18 @@ interval:
     then:
       - script.execute: statusbar_update
 
+  # 调试用：确认 SPI 真实 SCLK。data_rate 是"请求值"，IDF 按时钟源分频后取最近可达值，
+  # 两者不一定相等（80MHz 请求可能落到 80/66.7/60MHz），所以直接读驱动回报的实际值。
+  # 只读寄存器、无副作用；不需要时注释掉这一段即可。
+  - interval: 5s
+    then:
+      - lambda: |-
+          const uint32_t actual = id(watchface).get_actual_freq_hz();
+          const uint32_t requested = 80000000;
+          ESP_LOGI("spi_freq", "SCLK actual=%.2f MHz (requested=%.2f MHz, ratio=%.1f%%)",
+                   actual / 1000000.0f, requested / 1000000.0f,
+                   requested != 0 ? actual * 100.0f / requested : 0.0f);
+
   # - interval: 5s
   #   then:
   #     - lambda: |-
