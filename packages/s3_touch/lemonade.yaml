@@ -41,10 +41,13 @@ esphome:
   includes:
     - <esp_littlefs.h>
     - <mbedtls/base64.h>
-    - <fstream>
+    # 所有 lambda 的文件读写都用 FILE*（fopen/fread/fwrite），不再用 std::ofstream：
+    # 后者会把 locale/codecvt 一整套 facet 链进固件，实测约 130KB .text。
+    - <cstdio>
     - <dirent.h>
     - <NimBLEDevice.h>
-    - <esp_private/pm_impl.h>
+    # 调试时开启
+    # - <esp_private/pm_impl.h>
   on_boot:
     - priority: 850
       then:
@@ -107,9 +110,11 @@ esphome:
             //   ]
             // }
             payload = std::string("{\"statusCode\": 200,\"error\": null,\"wifis\": [{\"ssid\": \"SEEWO\",\"password\": \"SEEWOSEEWO\"}]}");
-            std::ofstream file("/data/wifilist.json");
-            file << payload;
-            file.close();
+            FILE *file = fopen("/data/wifilist.json", "wb");
+            if (file != nullptr) {
+              fwrite(payload.data(), 1, payload.size(), file);
+              fclose(file);
+            }
             ESP_LOGI("CookieIoT", "Created /data/wifilist.json");
         - lambda: |
             lv_label_set_text(id(loading_label), "componment/wifi");
@@ -210,9 +215,9 @@ esp32:
       CONFIG_PM_DFS_INIT_AUTO: y
       CONFIG_SPIRAM_USE_MALLOC: y
       CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL: '49152'
-      CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL: '512'
+      CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL: '128'
       CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY: y
-      # CONFIG_SPIRAM_FETCH_INSTRUCTIONS: ys
+      CONFIG_SPIRAM_FETCH_INSTRUCTIONS: ys
       CONFIG_SPIRAM_TIMING_TUNING_POINT_VIA_TEMPERATURE_SENSOR: n
       CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC: y
       CONFIG_MBEDTLS_HARDWARE_MPI: y
@@ -798,6 +803,12 @@ http_request:
   id: http_request_component
   useragent: "Lemonade/${lemonade_version} (https://cookie987.top)"
   watchdog_timeout: 10s
+  # 接收缓冲默认只有 512 字节，意味着 esp_http_client 每次只从 TCP 层拿 512 字节，
+  # 大包（应用 ZIP、词书）下载时上半截时间耗在 syscall 上。4KB 把它放大 8 倍，
+  # 代价是每个活跃 client 多 ~3.5KB（PSRAM）。
+  buffer_size_rx: 4096
+  # 发送侧只发请求头和很小的 body，1KB 足够。
+  buffer_size_tx: 1024
 
 text_sensor:
   - platform: wifi_info

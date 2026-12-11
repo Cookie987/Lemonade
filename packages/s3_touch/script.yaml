@@ -551,16 +551,17 @@ script:
           std::string config_json;
           // 读取文件
           ESP_LOGD("CookieIoT", "Started parsing cfg.json");
-          std::ifstream file("/data/cfg.json");
-          if (!file.is_open()) {
+          FILE *file = fopen("/data/cfg.json", "rb");
+          if (file == nullptr) {
               ESP_LOGW("CookieIoT", "Config file not found.");
               return;
           }
-          std::string line;
-          while (std::getline(file, line)) {
-              config_json += line + "\n";
+          {
+              char cbuf[256];
+              size_t cn = 0;
+              while ((cn = fread(cbuf, 1, sizeof(cbuf), file)) > 0) config_json.append(cbuf, cn);
           }
-          file.close();
+          fclose(file);
           int wifi_sum = 0;
           std::string desc;
           ESP_LOGD("CookieIoT", "JSON: '%s'", config_json.c_str());

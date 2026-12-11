@@ -88,9 +88,15 @@ script:
                     JsonDocument save;
                     save["mqtt_username"] = username;
                     save["mqtt_token"] = token;
-                    std::ofstream f("/data/mqtt_credentials.json", std::ios::trunc);
-                    serializeJson(save, f);
-                    f.close();
+                    std::string out;
+                    serializeJson(save, out);
+                    // 用 FILE* 而不是 std::ofstream：后者会把 locale/codecvt 一整套 facet
+                    // 链进固件（约 130KB .text），而我们只是写裸字节。
+                    FILE *fp = fopen("/data/mqtt_credentials.json", "wb");
+                    if (fp != nullptr) {
+                      fwrite(out.data(), 1, out.size(), fp);
+                      fclose(fp);
+                    }
                     id(mqtt_credential_username) = username;
                     id(mqtt_credential_token) = token;
                     id(mqtt_credential_registered) = true;

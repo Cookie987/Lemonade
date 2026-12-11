@@ -2,9 +2,9 @@
 
 #include <atomic>
 #include <cctype>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <fstream>
 #include <functional>
 #include <limits>
 #include <memory>
@@ -578,7 +578,7 @@ static void lua_http_perform(const HttpRequest &req, HttpResult &out, const std:
   bool chunked = false;
   bool ok = false;
   std::string response_body;
-  std::ofstream output;
+  FILE *out_file = nullptr;
   uint8_t *io_buffer = nullptr;
 
   for (const auto &header : req.headers) {
@@ -650,11 +650,14 @@ static void lua_http_perform(const HttpRequest &req, HttpResult &out, const std:
     }
 
     if (out.download) {
-      output.open(req.dst, std::ios::binary | std::ios::trunc);
-      if (!output.is_open()) {
+      // FILE* 而不是 std::ofstream：ofstream 会把 locale/codecvt 一整套 facet 链进固件
+      // （约 130KB .text）。这里只写裸字节，用不上任何本地化，顺带能用 setvbuf 给足缓冲。
+      out_file = fopen(req.dst.c_str(), "wb");
+      if (out_file == nullptr) {
         result_code = -ESP_FAIL;
         break;
       }
+      setvbuf(out_file, nullptr, _IOFBF, HTTP_IO_CHUNK_SIZE);
     } else if (content_length > 0 && content_length < (256 * 1024) &&
                heap_caps_get_largest_free_block(MALLOC_CAP_DEFAULT) > content_length + 64 * 1024) {
       // 预留失败会 throw bad_alloc，而本固件关了异常（new 失败直接 abort 重启），
@@ -695,8 +698,7 @@ static void lua_http_perform(const HttpRequest &req, HttpResult &out, const std:
         total_body_len += static_cast<size_t>(read_len);
         last_data_time = esphome::millis();
         if (out.download) {
-          output.write(reinterpret_cast<const char *>(io_buffer), read_len);
-          if (!output.good()) {
+          if (fwrite(io_buffer, 1, static_cast<size_t>(read_len), out_file) != static_cast<size_t>(read_len)) {
             result_code = -ESP_FAIL;
             break;
           }
@@ -751,8 +753,13 @@ static void lua_http_perform(const HttpRequest &req, HttpResult &out, const std:
     progress(content_length, total_body_len);
   }
 
-  if (output.is_open()) {
-    output.close();
+  if (out_file != nullptr) {
+    // fclose 会把 setvbuf 的缓冲区刷出去；失败也算这次下载失败（数据没落全）。
+    if (fclose(out_file) != 0) {
+      ok = false;
+      result_code = -ESP_FAIL;
+    }
+    out_file = nullptr;
   }
   esp_http_client_close(client);
   esp_http_client_cleanup(client);

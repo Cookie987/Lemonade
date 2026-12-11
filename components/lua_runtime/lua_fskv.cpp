@@ -1,10 +1,9 @@
 #include "lua_fskv.h"
 
-#include <fstream>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <new>
-#include <sstream>
 #include <string>
 #include <vector>
 
@@ -145,19 +144,25 @@ bool mkdir_p(const std::string &path) {
 bool ensure_parent_dir(const std::string &path) { return mkdir_p(dirname_of(path)); }
 
 bool read_file_text(const std::string &path, std::string &body, std::string &error) {
-  std::ifstream input(path, std::ios::binary);
-  if (!input.is_open()) {
+  // FILE* 而不是 std::ifstream：后者会链进 locale/codecvt 一整套 facet（约 130KB .text）。
+  FILE *input = fopen(path.c_str(), "rb");
+  if (input == nullptr) {
     error = "open failed";
     return false;
   }
 
-  std::ostringstream stream;
-  stream << input.rdbuf();
-  if (!input.good() && !input.eof()) {
+  body.clear();
+  char buf[512];
+  size_t read_len = 0;
+  while ((read_len = fread(buf, 1, sizeof(buf), input)) > 0) {
+    body.append(buf, read_len);
+  }
+  const bool ok = ferror(input) == 0;
+  fclose(input);
+  if (!ok) {
     error = "read failed";
     return false;
   }
-  body = stream.str();
   return true;
 }
 
@@ -203,15 +208,17 @@ bool write_file_text(const std::string &path, const std::string &body, std::stri
   const std::string bak_path = path + ".bak";
 
   {
-    std::ofstream output(tmp_path, std::ios::binary | std::ios::trunc);
-    if (!output.is_open()) {
+    FILE *output = fopen(tmp_path.c_str(), "wb");
+    if (output == nullptr) {
       error = "open tmp failed";
       return false;
     }
-    output.write(body.data(), static_cast<std::streamsize>(body.size()));
-    if (!output.good()) {
+    bool write_ok = body.empty() || fwrite(body.data(), 1, body.size(), output) == body.size();
+    if (fclose(output) != 0) {
+      write_ok = false;
+    }
+    if (!write_ok) {
       error = "write failed";
-      output.close();
       unlink(tmp_path.c_str());
       return false;
     }

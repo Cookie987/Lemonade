@@ -534,14 +534,14 @@ script:
       - lambda: |
           static const char *const DEFAULT_WIFI_JSON =
               "{\"statusCode\":200,\"error\":null,\"wifis\":[{\"ssid\":\"SEEWO\",\"password\":\"SEEWOSEEWO\"}]}";
-          std::ofstream file("/data/wifilist.json");
-          if (!file.is_open()) {
+          FILE *file = fopen("/data/wifilist.json", "wb");
+          if (file == nullptr) {
             ESP_LOGE("CookieIoT", "Failed to open /data/wifilist.json for reset");
             lv_label_set_text(lbl_wifi_get_info, "恢复默认网络配置失败：无法写入文件");
             return;
           }
-          file << DEFAULT_WIFI_JSON;
-          file.close();
+          fwrite(DEFAULT_WIFI_JSON, 1, strlen(DEFAULT_WIFI_JSON), file);
+          fclose(file);
           ESP_LOGI("CookieIoT", "Restored default WiFi config");
           id(wifi_pending_ssid) = "";
           // 恢复默认时丢弃任何未保存的候选网络，避免之后被误提交
@@ -1167,11 +1167,19 @@ script:
               struct stat stbuf;
               if (stat(pkg_dir.c_str(), &stbuf) != 0 || !S_ISDIR(stbuf.st_mode)) continue;
 
+              // manifest 只有几百字节：整份读进字符串再解析（FILE* 不给 ArduinoJson）。
+              std::string manifest_raw;
+              FILE *mfile = fopen((pkg_dir + "/manifest.json").c_str(), "rb");
+              if (mfile == nullptr) continue;
+              {
+                char mbuf[256];
+                size_t mn = 0;
+                while ((mn = fread(mbuf, 1, sizeof(mbuf), mfile)) > 0) manifest_raw.append(mbuf, mn);
+              }
+              fclose(mfile);
+
               JsonDocument doc;
-              std::ifstream mfile(pkg_dir + "/manifest.json");
-              if (!mfile.is_open()) continue;
-              DeserializationError merr = deserializeJson(doc, mfile);
-              mfile.close();
+              DeserializationError merr = deserializeJson(doc, manifest_raw);
               if (merr) continue;
 
               const char *disp = doc["name"] | name;

@@ -20,9 +20,11 @@ script:
                 ESP_LOGI("CookieIoT", "Response endpoint: wifilist");
                 json::parse_json(payload, [&](JsonVariant root) -> bool {
                   if (root["statusCode"] == 200){
-                    std::ofstream file("/data/wifilist.json");
-                    file << payload;
-                    file.close();
+                    FILE *file = fopen("/data/wifilist.json", "wb");
+                    if (file != nullptr) {
+                      fwrite(payload.data(), 1, payload.size(), file);
+                      fclose(file);
+                    }
                     ESP_LOGD("CookieIoT", "Wifilist response saved.");
                     id(prase_wifi_list)->execute();
                     id(show_notification)->execute("成功获取 WiFi 列表", "", 5000);
@@ -43,9 +45,11 @@ script:
               //
               if (response_suffix == "config"){
                 ESP_LOGI("CookieIoT", "Response endpoint: config");
-                std::ofstream file("/data/cfg.json");
-                file << payload;
-                file.close();
+                FILE *file = fopen("/data/cfg.json", "wb");
+                if (file != nullptr) {
+                  fwrite(payload.data(), 1, payload.size(), file);
+                  fclose(file);
+                }
                 ESP_LOGD("CookieIoT", "Config response saved.");
                 id(prase_iot_info)->execute();
               }
@@ -114,23 +118,21 @@ script:
 
                     // --- 3. 写入 littlefs ---
                     const char* LOCAL_FILE_PATH = "/data/custom_bg.jpg";
-                    // 以二进制模式打开文件
-                    std::ofstream file(LOCAL_FILE_PATH, std::ios::binary);
-                    if (!file.is_open()) {
+                    FILE *file = fopen(LOCAL_FILE_PATH, "wb");
+                    if (file == nullptr) {
                         ESP_LOGE("CookieIoT", "Failed to open file %s for writing!", LOCAL_FILE_PATH);
                         id(show_notification)->execute("获取图片失败：无法写入", "", 5000);
                         return false;
                     }
                     // 写入实际解码的数据
-                    file.write(reinterpret_cast<const char*>(decoded_data.data()), decoded_len);
-                    // 检查写入是否成功
-                    if (!file.good()) {
+                    bool write_ok =
+                        fwrite(decoded_data.data(), 1, decoded_len, file) == decoded_len;
+                    if (fclose(file) != 0) write_ok = false;
+                    if (!write_ok) {
                         ESP_LOGE("CookieIoT", "File write failed. Expected %zu bytes.", decoded_len);
-                        file.close();
                         id(show_notification)->execute("获取图片失败：无法写入", "", 5000);
                         return false;
                     }
-                    file.close();
                     ESP_LOGI("CookieIoT", "File saved successfully: %s (%zu bytes)", LOCAL_FILE_PATH, decoded_len);
                     if (id(background_image) == nullptr) {
                         ESP_LOGW("CookieIoT", "LVGL image object (background_image) not initialized.");

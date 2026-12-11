@@ -2,10 +2,9 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <dirent.h>
-#include <fstream>
-#include <sstream>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <vector>
@@ -33,7 +32,40 @@ static const char *const TMP_ROOT = "/sdcard/tmp/appstore";
 static const char *const TMP_PACKAGE_ROOT = "/sdcard/tmp/appstore/packages";
 static const char *const TMP_STAGE_ROOT = "/sdcard/tmp/appstore/stage";
 static const char *const BACKUP_ROOT = "/sdcard/var/appstore/backup";
-static constexpr configSTACK_DEPTH_TYPE WORKER_STACK_SIZE = 14336;
+static constexpr configSTACK_DEPTH_TYPE WORKER_STACK_SIZE = 20480;
+
+// 下载落盘的分块大小。1KB 时每块都要进一次 fwrite/驱动，大包下载明显吃不满带宽；
+// 8KB 后 100KB/s→1MB/s 这段里 syscall 开销基本进噪声。用堆（PSRAM 优先）而不是
+// 栈：worker 栈只有 20KB，TLS 和解压也要用它。
+static constexpr size_t DOWNLOAD_CHUNK_SIZE = 8192;
+// ZIP 解压的输入/输出分块。2KB 时 inflate 的滑动窗口反复跨越缓冲区边界，
+// 4KB 能把解压循环次数砍掉一半。
+static constexpr size_t UNZIP_CHUNK_SIZE = 4096;
+
+// 从 PSRAM 借一块缓冲，拿不到退回内部堆；析构时统一归还。
+class ScopedHeapBuffer {
+ public:
+  explicit ScopedHeapBuffer(size_t size) : size_(size) {
+    this->data_ = static_cast<uint8_t *>(heap_caps_malloc(size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    if (this->data_ == nullptr) {
+      this->data_ = static_cast<uint8_t *>(malloc(size));
+    }
+  }
+  ~ScopedHeapBuffer() {
+    if (this->data_ != nullptr) {
+      heap_caps_free(this->data_);
+    }
+  }
+  ScopedHeapBuffer(const ScopedHeapBuffer &) = delete;
+  ScopedHeapBuffer &operator=(const ScopedHeapBuffer &) = delete;
+  uint8_t *data() { return this->data_; }
+  size_t size() const { return this->size_; }
+  bool ok() const { return this->data_ != nullptr; }
+
+ private:
+  uint8_t *data_{nullptr};
+  size_t size_{0};
+};
 
 // App.feed_wdt() 只对「自己就是 WDT 订阅任务」的调用者有效。下载/解压跑在 app_store
 // worker（core 0）上，它没有订阅 WDT：esp_task_wdt_reset() 会被 IDF 拒绝（串口每秒
@@ -796,27 +828,33 @@ bool AppStore::download_to_file_(const std::string &url, const std::string &dst_
     return false;
   }
 
-  std::ofstream out(dst_path, std::ios::binary | std::ios::trunc);
-  if (!out.is_open()) {
+  FILE *out = fopen(dst_path.c_str(), "wb");
+  if (out == nullptr) {
     error = "无法写入文件";
     container->end();
     return false;
   }
 
-  uint8_t buffer[1024];
+  ScopedHeapBuffer buffer(DOWNLOAD_CHUNK_SIZE);
+  if (!buffer.ok()) {
+    error = "内存不足";
+    fclose(out);
+    container->end();
+    return false;
+  }
+
   uint32_t last_data_time = millis();
   while (true) {
-    int read_len = container->read(buffer, sizeof(buffer));
+    int read_len = container->read(buffer.data(), buffer.size());
     feed_wdt_if_subscribed();
     yield();
 
     auto result = http_request::http_read_loop_result(read_len, last_data_time, this->parent_->get_timeout(),
                                                       container->is_read_complete());
     if (result == http_request::HttpReadLoopResult::DATA) {
-      out.write(reinterpret_cast<const char *>(buffer), read_len);
-      if (!out.good()) {
+      if (fwrite(buffer.data(), 1, static_cast<size_t>(read_len), out) != static_cast<size_t>(read_len)) {
         error = "写文件失败";
-        out.close();
+        fclose(out);
         container->end();
         return false;
       }
@@ -829,13 +867,17 @@ bool AppStore::download_to_file_(const std::string &url, const std::string &dst_
       break;
     }
     error = result == http_request::HttpReadLoopResult::TIMEOUT ? "读取超时" : "下载失败";
-    out.close();
+    fclose(out);
     container->end();
     return false;
   }
 
-  out.close();
+  const bool close_ok = fclose(out) == 0;
   container->end();
+  if (!close_ok) {
+    error = "关闭文件失败";
+    return false;
+  }
   ESP_LOGD(TAG, "HTTP download complete url=%s dst=%s", url.c_str(), dst_path.c_str());
   return true;
 }
@@ -1050,29 +1092,37 @@ bool AppStore::extract_zip_to_dir_(const std::string &zip_path, const std::strin
     uint32_t written_size = 0;
 
     if (entry.method == 0) {
-      uint8_t buffer[2048];
+      ScopedHeapBuffer buffer(UNZIP_CHUNK_SIZE);
+      if (!buffer.ok()) {
+        entry_error = "内存不足";
+        ok = false;
+      }
       uint32_t remaining = entry.compressed_size;
-      while (remaining > 0) {
-        size_t chunk_size = std::min<size_t>(sizeof(buffer), remaining);
-        if (!read_exact(file, buffer, chunk_size)) {
+      while (ok && remaining > 0) {
+        size_t chunk_size = std::min<size_t>(buffer.size(), remaining);
+        if (!read_exact(file, buffer.data(), chunk_size)) {
           entry_error = "ZIP 数据读取失败";
           ok = false;
           break;
         }
-        if (fwrite(buffer, 1, chunk_size, out) != chunk_size) {
+        if (fwrite(buffer.data(), 1, chunk_size, out) != chunk_size) {
           entry_error = "文件写入失败";
           ok = false;
           break;
         }
-        crc = crc32(crc, buffer, chunk_size);
+        crc = crc32(crc, buffer.data(), chunk_size);
         written_size += chunk_size;
         remaining -= static_cast<uint32_t>(chunk_size);
         feed_wdt_if_subscribed();
         yield();
       }
     } else if (entry.method == 8) {
-      uint8_t in_buffer[2048];
-      uint8_t out_buffer[2048];
+      ScopedHeapBuffer in_buffer(UNZIP_CHUNK_SIZE);
+      ScopedHeapBuffer out_buffer(UNZIP_CHUNK_SIZE);
+      if (!in_buffer.ok() || !out_buffer.ok()) {
+        entry_error = "内存不足";
+        ok = false;
+      }
       uint32_t remaining = entry.compressed_size;
       z_stream stream{};
       int ret = inflateInit2(&stream, -MAX_WBITS);
@@ -1083,13 +1133,13 @@ bool AppStore::extract_zip_to_dir_(const std::string &zip_path, const std::strin
 
       while (ok) {
         if (stream.avail_in == 0 && remaining > 0) {
-          size_t chunk_size = std::min<size_t>(sizeof(in_buffer), remaining);
-          if (!read_exact(file, in_buffer, chunk_size)) {
+          size_t chunk_size = std::min<size_t>(in_buffer.size(), remaining);
+          if (!read_exact(file, in_buffer.data(), chunk_size)) {
             entry_error = "ZIP 数据读取失败";
             ok = false;
             break;
           }
-          stream.next_in = in_buffer;
+          stream.next_in = in_buffer.data();
           stream.avail_in = chunk_size;
           remaining -= static_cast<uint32_t>(chunk_size);
         }
@@ -1099,17 +1149,17 @@ bool AppStore::extract_zip_to_dir_(const std::string &zip_path, const std::strin
           break;
         }
 
-        stream.next_out = out_buffer;
-        stream.avail_out = sizeof(out_buffer);
+        stream.next_out = out_buffer.data();
+        stream.avail_out = out_buffer.size();
         ret = inflate(&stream, Z_NO_FLUSH);
-        size_t produced = sizeof(out_buffer) - stream.avail_out;
+        size_t produced = out_buffer.size() - stream.avail_out;
         if (produced > 0) {
-          if (fwrite(out_buffer, 1, produced, out) != produced) {
+          if (fwrite(out_buffer.data(), 1, produced, out) != produced) {
             entry_error = "文件写入失败";
             ok = false;
             break;
           }
-          crc = crc32(crc, out_buffer, produced);
+          crc = crc32(crc, out_buffer.data(), produced);
           written_size += static_cast<uint32_t>(produced);
         }
         if (ret == Z_STREAM_END) {
@@ -1229,20 +1279,26 @@ bool AppStore::validate_stage_manifest_(const std::string &stage_dir, const Remo
 }
 
 bool AppStore::read_file_text_(const std::string &path, std::string &body, std::string &error) const {
-  std::ifstream input(path, std::ios::binary);
-  if (!input.is_open()) {
+  FILE *input = fopen(path.c_str(), "rb");
+  if (input == nullptr) {
     error = "无法读取文件";
     return false;
   }
 
-  std::ostringstream stream;
-  stream << input.rdbuf();
-  if (!input.good() && !input.eof()) {
+  // 用 FILE* 而不是 std::ifstream：后者会把 locale/codecvt 那一整套 facet 链进固件
+  // （实测约 130KB .text），而这些文件都是纯字节流，用不上任何本地化。
+  body.clear();
+  char buf[512];
+  size_t read_len = 0;
+  while ((read_len = fread(buf, 1, sizeof(buf), input)) > 0) {
+    body.append(buf, read_len);
+  }
+  const bool read_ok = ferror(input) == 0;
+  fclose(input);
+  if (!read_ok) {
     error = "读取文件失败";
     return false;
   }
-
-  body = stream.str();
   return true;
 }
 
@@ -1252,14 +1308,17 @@ bool AppStore::write_file_text_(const std::string &path, const std::string &body
     return false;
   }
 
-  std::ofstream output(path, std::ios::binary | std::ios::trunc);
-  if (!output.is_open()) {
+  FILE *output = fopen(path.c_str(), "wb");
+  if (output == nullptr) {
     error = "无法写入文件";
     return false;
   }
 
-  output.write(body.data(), static_cast<std::streamsize>(body.size()));
-  if (!output.good()) {
+  bool ok = body.empty() || fwrite(body.data(), 1, body.size(), output) == body.size();
+  if (fclose(output) != 0) {
+    ok = false;
+  }
+  if (!ok) {
     error = "写入文件失败";
     return false;
   }
@@ -1302,16 +1361,17 @@ void AppStore::scan_installed_apps_() {
     std::string app_id = name;
     std::string version;
     std::string description;
-    std::ifstream manifest(app_dir + "/manifest.json");
-    if (manifest.is_open()) {
+    // manifest 很小（几百字节），整份读进来再解析；避免为它把 std::istream 链进来。
+    std::string manifest_text;
+    std::string manifest_error;
+    if (this->read_file_text_(app_dir + "/manifest.json", manifest_text, manifest_error)) {
       JsonDocument doc;
-      DeserializationError json_error = deserializeJson(doc, manifest);
+      DeserializationError json_error = deserializeJson(doc, manifest_text);
       if (!json_error) {
         app_id = doc["id"] | app_id.c_str();
         version = doc["version"] | "";
         description = doc["description"] | "";
       }
-      manifest.close();
     }
     installed[app_id] = version;
     installed_descriptions[app_id] = description;
