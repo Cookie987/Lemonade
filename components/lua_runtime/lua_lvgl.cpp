@@ -84,7 +84,6 @@ static lv_obj_t *g_requested_screen = nullptr;
 static uint32_t g_requested_app_at = 0;
 static volatile bool g_app_launch_pending = false;
 static constexpr uint32_t APP_PAGE_READY_TIMEOUT_MS = 3000;
-static const char *LVGL_APP_PAGE_KEY = "lua_lvgl.app_page";
 static const char *LVGL_CTX_KEY = "lua_lvgl.ctx";
 static const char *LVGL_SCRIPT_DIR_KEY = "lua_lvgl.script_dir";
 static constexpr int32_t NOTIFICATION_BAR_Y_HIDE = -45;
@@ -306,7 +305,14 @@ void release_app_page(const std::string &app_dir) {
   // 错误页要保持原样：此刻页面多半还在 lv_scr_load_anim 里，lv_screen_active() 还是旧屏，
   // 走下面的 lv_obj_clean() 会把刚画好的错误文字擦掉，只剩黑底。
   if (keep_content) return;
-  lvgl_call_void([page]() {
+  // 判活放到 LVGL 任务上做，这里只拿 page 做一次指针比较（不解引用）：
+  // refresh_external_apps 会 unregister_app_page() + lv_obj_del_async() 整个应用页，
+  // 中间隔着主循环的一次 lv_timer_handler；在 Lua 任务上先判活再派发，job 执行时页面
+  // 可能已经被删掉，lv_obj_is_valid(旧指针) 会去遍历已释放内存
+  // （"EXCVADDR ... lv_obj_is_in_widget_tree"）。查表还是同一个页（说明没被注销/重建）
+  // 才动手，顺带也不会误清重建出来的新页面。
+  lvgl_call_void([app_dir, page]() {
+    if (get_app_page(app_dir) != page) return;
     if (!lv_obj_is_valid(page)) return;
     if (lv_screen_active() == page) return;  // never wipe a visible page
     detach_keyboards(page);
@@ -386,20 +392,6 @@ static std::string shorten_error_message(const std::string &message, size_t limi
   return message.substr(0, limit - 3) + "...";
 }
 
-static void set_app_page(lua_State *L, lv_obj_t *page) {
-  lua_pushlightuserdata(L, (void *) &LVGL_APP_PAGE_KEY);
-  lua_pushlightuserdata(L, page);
-  lua_settable(L, LUA_REGISTRYINDEX);
-}
-
-static lv_obj_t *get_app_page_from_lua(lua_State *L) {
-  lua_pushlightuserdata(L, (void *) &LVGL_APP_PAGE_KEY);
-  lua_gettable(L, LUA_REGISTRYINDEX);
-  auto *page = static_cast<lv_obj_t *>(lua_touserdata(L, -1));
-  lua_pop(L, 1);
-  return page;
-}
-
 static void set_script_dir(lua_State *L, const std::string &dir) {
   lua_pushlightuserdata(L, (void *) &LVGL_SCRIPT_DIR_KEY);
   lua_pushstring(L, dir.c_str());
@@ -413,6 +405,15 @@ static std::string get_script_dir(lua_State *L) {
   std::string out = dir ? dir : ".";
   lua_pop(L, 1);
   return out;
+}
+
+// 不返回注册时缓存的页面指针：refresh_external_apps 会先 unregister_app_page() 再
+// lv_obj_del_async() 整个应用页（sd_card_removed / 应用商店安装卸载都会走到），而正在
+// 收尾的脚本还可能调 ui.show_topbar() 之类。缓存的指针那时已经是野指针，拿它去
+// lv_obj_get_disp()/lv_obj_is_valid() 就是 "EXCVADDR ... lv_obj_is_in_widget_tree"。
+// 按脚本目录现查表：注销之后自然得到 nullptr，野指针从源头断掉。
+static lv_obj_t *get_app_page_from_lua(lua_State *L) {
+  return get_app_page(get_script_dir(L));
 }
 
 static void set_lvgl_ctx(lua_State *L, LuaLvglContext *ctx) {
@@ -2333,8 +2334,6 @@ static int l_obj_del_safe(lua_State *L) {
 
 void register_lvgl_api(lua_State *L, const std::string &script_path) {
   std::string app_dir = dir_from_path(script_path);
-  lv_obj_t *page = get_app_page(app_dir);
-  set_app_page(L, page);
   set_script_dir(L, app_dir);
 
   auto *ctx = new LuaLvglContext;
@@ -2610,9 +2609,14 @@ static void wipe_script_page(LuaLvglContext *ctx) {
   if (ctx->script_path.size() < n || ctx->script_path.compare(ctx->script_path.size() - n, n, suffix) != 0) {
     return;
   }
-  lv_obj_t *page = get_app_page(dir_from_path(ctx->script_path));
+  const std::string app_dir = dir_from_path(ctx->script_path);
+  lv_obj_t *page = get_app_page(app_dir);
   if (page == nullptr) return;
-  lvgl_call_void([page]() {
+  // 判活放在 LVGL 任务上，page 在这里只用于“页面没被注销/重建”的指针比较：
+  // refresh_external_apps 的 unregister_app_page() + lv_obj_del_async() 会隔着一次
+  // lv_timer_handler 把页面删掉，先判活再派发会留下野指针窗口。
+  lvgl_call_void([app_dir, page]() {
+    if (get_app_page(app_dir) != page) return;
     if (!lv_obj_is_valid(page)) return;
     detach_keyboards(page);
     lv_obj_clean(page);
@@ -2645,17 +2649,30 @@ void cleanup_lvgl_api(lua_State *L) {
   ctx->timers.clear();
 
   std::vector<LuaEventCb *> event_cbs(ctx->event_cbs.begin(), ctx->event_cbs.end());
+  // 判活 + 摘回调必须在**同一个 LVGL 任务 job** 里完成，不能先在 Lua 任务上把
+  // cb->obj 读出来再投递：
+  //   Lua 任务读到 obj → 发 job →（主循环跑了一次 lv_timer_handler，控件被删）→ job 执行
+  // 删除控件时 lua_event_trampoline 会同步把 cb->obj 置空，但这里手里已经是旧指针，
+  // lv_obj_is_valid() 再去遍历已释放内存的 parent 链，就是
+  // "EXCVADDR 0x... lv_obj_is_in_widget_tree"（进 USB 读卡器模式 abort_all() 时，
+  // 应用收尾 / release_app_page() / 页面 lv_obj_del_async() 都在删控件，很容易撞上）。
+  // 在 LVGL 任务上读则天然串行：非空就一定是活对象。
+  (void) lvgl_call_ret([event_cbs]() -> int {
+    for (LuaEventCb *cb : event_cbs) {
+      if (cb == nullptr) continue;
+      lv_obj_t *obj = cb->obj;
+      struct _lv_event_dsc_t *dsc = cb->dsc;
+      if (obj != nullptr && dsc != nullptr && lv_obj_is_valid(obj)) {
+        lv_obj_remove_event_dsc(obj, dsc);
+      }
+      // 控件已经删掉时 trampoline 早就置空过了，这里只是统一收尾。
+      cb->obj = nullptr;
+      cb->dsc = nullptr;
+    }
+    return 0;
+  });
   for (LuaEventCb *cb : event_cbs) {
     if (cb == nullptr) continue;
-    lv_obj_t *obj = cb->obj;
-    struct _lv_event_dsc_t *dsc = cb->dsc;
-    bool obj_valid = false;
-    if (obj != nullptr && dsc != nullptr) {
-      obj_valid = lvgl_call_ret([obj]() -> bool { return lv_obj_is_valid(obj); });
-    }
-    if (obj_valid) {
-      lvgl_call_void([obj, dsc]() { lv_obj_remove_event_dsc(obj, dsc); });
-    }
     delete_lua_event_cb(L, cb);
   }
 
