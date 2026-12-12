@@ -250,6 +250,11 @@ size_t JsonlLog::size() const {
   return this->records_.size();
 }
 
+bool JsonlLog::bound() const {
+  std::lock_guard<std::mutex> lock(this->mutex_);
+  return this->bound_;
+}
+
 const ChatRecord *JsonlLog::at(size_t index) const {
   std::lock_guard<std::mutex> lock(this->mutex_);
   if (index >= this->records_.size()) return nullptr;

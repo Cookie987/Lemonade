@@ -108,7 +108,9 @@ struct RtosContext {
   volatile uint32_t lua_bytes{0};
   volatile uint32_t stack_bytes{0};
   volatile uint32_t started_at{0};
-  uint32_t sample_counter{0};
+  // Last sampling time (ms since boot), 0 = never sampled. lua_bytes/stack_bytes stay 0
+  // until the owning task samples, which is what the settings page shows as "未采样".
+  volatile uint32_t sampled_at{0};
 };
 
 static SemaphoreHandle_t g_run_lock = nullptr;
@@ -141,6 +143,7 @@ static bool ota_is_active() { return g_ota_active; }
 
 static RtosContext *get_ctx(lua_State *L);
 static void sample_ctx_memory(lua_State *L, RtosContext *ctx);
+static void maybe_sample_ctx_memory(lua_State *L, RtosContext *ctx);
 
 static void set_abort_generation(lua_State *L, uint32_t generation) {
   lua_pushlightuserdata(L, (void *) &ABORT_GEN_KEY);
@@ -188,7 +191,7 @@ void lua_abort_if_stopped(lua_State *L) {
 void lua_sample_self_memory(lua_State *L) {
   RtosContext *ctx = get_ctx(L);
   if (ctx == nullptr) return;
-  sample_ctx_memory(L, ctx);
+  maybe_sample_ctx_memory(L, ctx);
 }
 
 bool lua_abort_requested(lua_State *L) {
@@ -486,6 +489,20 @@ static void sample_ctx_memory(lua_State *L, RtosContext *ctx) {
   UBaseType_t free_words = uxTaskGetStackHighWaterMark(nullptr);
   uint32_t free_bytes = (uint32_t) free_words * sizeof(StackType_t);
   ctx->stack_bytes = free_bytes < LUA_TASK_STACK ? LUA_TASK_STACK - free_bytes : 0;
+}
+
+// Throttled wrapper for the boundaries (rtos.receive / lv.poll_events). The settings page
+// refreshes once per second, so sampling every 2 s is plenty -- but the *first* boundary must
+// always sample, otherwise an app that yields rarely (or is parked 3 s after launch, or
+// blocks in a long C call) keeps lua_bytes/stack_bytes == 0, which the page draws as
+// "0 KB". Time-based instead of count-based: an app that polls every 2 s must not wait 20
+// polls for its first number.
+static void maybe_sample_ctx_memory(lua_State *L, RtosContext *ctx) {
+  if (L == nullptr || ctx == nullptr) return;
+  const uint32_t now = (uint32_t) (xTaskGetTickCount() * portTICK_PERIOD_MS);
+  if (ctx->sampled_at != 0 && (uint32_t) (now - ctx->sampled_at) < 2000) return;
+  ctx->sampled_at = now;
+  sample_ctx_memory(L, ctx);
 }
 
 static std::string to_upper(std::string s) {
@@ -865,10 +882,7 @@ static int rtos_receive(lua_State *L) {
   }
 
   // Memory sampling for the settings "running apps" page: cheap, and only from this task.
-  if (++ctx->sample_counter >= 20) {
-    ctx->sample_counter = 0;
-    sample_ctx_memory(L, ctx);
-  }
+  maybe_sample_ctx_memory(L, ctx);
 
   // Free timers retired by rtos.timer_stop()/timer_start() as soon as no callback is
   // running; cheap when the list is empty.
@@ -1869,6 +1883,11 @@ bool LuaRuntime::run_file(const std::string &path) {
   register_base_api(L, path, this);
   set_package_path(L, path);
   lua_sethook(L, lua_abort_hook, LUA_MASKCOUNT, 1000);
+
+  // 基线采样：应用刚起来、还没走到任何 rtos.receive / lv.poll_events 边界时，设置页
+  // 也应该有数字可看（基础库已经占了十几 KB），否则那一栏是 0 KB，看起来像没数据。
+  // 之后的真实数字由边界上的 maybe_sample_ctx_memory() 每 2 s 更新一次。
+  maybe_sample_ctx_memory(L, &ctx);
 
   int load_status = luaL_loadfilex(L, path.c_str(), nullptr);
   if (load_status != LUA_OK) {

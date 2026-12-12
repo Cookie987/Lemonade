@@ -44,12 +44,14 @@ switch:
     on_turn_on:
       # 卡已经交给电脑，固件这边把它当"没有卡"，数据改走内部存储
       - lambda: |
+          if (lemonade::chat().ready()) lemonade::chat().flush_now();
           lemonade::storage().set_sd_available(false);
           if (lemonade::chat().ready()) lemonade::chat().rebind_storage(false);
       - script.execute: sync_usb_switch_rows
     on_turn_off:
       # 卡回到 FATFS，重新探测一次
       - lambda: |
+          if (lemonade::chat().ready()) lemonade::chat().flush_now();
           struct stat sd_stat;
           lemonade::storage().set_sd_available(id(sd)->is_card_available() && stat("/sdcard", &sd_stat) == 0);
           if (lemonade::chat().ready()) lemonade::chat().rebind_storage(true);

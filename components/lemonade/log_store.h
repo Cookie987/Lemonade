@@ -86,6 +86,8 @@ class JsonlLog {
 
   size_t size() const;
   bool empty() const { return this->size() == 0; }
+  // 是否已经绑定到某个文件（绑定前 append 只进内存，任何 load 都会把它清掉）
+  bool bound() const;
   // 返回第 index 条（0 = 最旧）。越界返回 nullptr。
   const ChatRecord *at(size_t index) const;
 

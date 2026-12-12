@@ -195,6 +195,8 @@ script:
           // 打开时把数据迁移到 SD 卡；关掉时不迁移，历史留在 SD 上，只有新消息写回内部存储。
           const bool prefer_sd = id(message_storage_sd_switch).state;
           if (prefer_sd != lemonade::storage().prefer_sd()) {
+            // 先把内存里待落盘的消息写到"旧"介质上，再切偏好，避免切换瞬间的记录丢失
+            lemonade::chat().flush_now();
             lemonade::storage().set_prefer_sd(prefer_sd);
             lemonade::chat().rebind_storage(prefer_sd);
           }

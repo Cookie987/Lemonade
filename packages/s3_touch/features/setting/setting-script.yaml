@@ -1133,9 +1133,16 @@ script:
             snprintf(buf, sizeof(buf), "%s · %s", state_text, uptime_text(app.running_ms).c_str());
             lv_label_set_text(row_state_labels[i], buf);
             if (i < row_mem_labels.size()) {
-              snprintf(buf, sizeof(buf), "Lua %u KB · 栈 %u KB", (unsigned) (app.lua_bytes / 1024),
-                       (unsigned) (app.stack_bytes / 1024));
-              lv_label_set_text(row_mem_labels[i], buf);
+              // lua_bytes == 0 表示这个应用的任务还没采样过（刚启动、或一直阻塞在某个
+              // C 调用里还没走到 rtos.receive / lv.poll_events 边界），不是真的 0 KB。
+              // 画成「-」而不是「0 KB」，免得看起来像应用不占内存。
+              if (app.lua_bytes == 0) {
+                lv_label_set_text(row_mem_labels[i], "Lua - · 栈 -");
+              } else {
+                snprintf(buf, sizeof(buf), "Lua %u KB · 栈 %u KB", (unsigned) (app.lua_bytes / 1024),
+                         (unsigned) (app.stack_bytes / 1024));
+                lv_label_set_text(row_mem_labels[i], buf);
+              }
             }
           }
 

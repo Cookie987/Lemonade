@@ -115,6 +115,11 @@ void ChatStore::rebind_storage(bool migrate) {
     {
       std::lock_guard<std::mutex> lock(this->mutex_);
       if (!this->current_contact_.empty()) {
+        if (this->private_log_.dirty()) {
+          // 到这里还没落盘的记录属于"旧介质"。YAML 侧应该在切换前先 flush_now()，
+          // 这里只是兜底提示：真走到这里，这几条会跟着 RAM 快照一起被当成长度基准。
+          ESP_LOGW(TAG, "切换介质时仍有未落盘的记录");
+        }
         this->private_log_.set_rel(private_rel(this->current_contact_));
         this->private_log_.invalidate();
       }
@@ -283,29 +288,53 @@ void ChatStore::tick() {
 
 void ChatStore::open_private(const std::string &contact) {
   if (contact.empty()) return;
-  {
-    std::lock_guard<std::mutex> lock(this->mutex_);
-    if (this->current_contact_ == contact && this->private_log_.rel() == private_rel(contact)) return;
+  const std::string want_rel = private_rel(contact);
+
+  // 整个"落盘旧会话 → 切换 ring → 宣告新会话"必须在同一把锁里完成。
+  // 否则会出现：flush() 之后、bind()/load() 之前到达的消息被 append 进马上要被
+  // load() 清空的 ring —— 那条消息既不在磁盘也不在内存，退出再进就消失了。
+  std::lock_guard<std::mutex> lock(this->mutex_);
+  if (this->current_contact_ == contact && this->private_log_.rel() == want_rel) return;
+
+  // 旧会话先干净落盘；append 也在这把锁下，所以循环期间不会有新记录插进来
+  for (int i = 0; i < 3 && this->private_log_.dirty(); i++) {
+    if (!this->private_log_.flush()) break;
   }
-  this->private_log_.flush();
-  {
-    std::lock_guard<std::mutex> lock(this->mutex_);
-    this->current_contact_ = contact;
-  }
-  this->private_log_.bind(private_rel(contact));
+
+  // 先宣告"没有当前会话"，再把 ring 绑到新文件（load() 会清空 ring）
+  this->current_contact_.clear();
+  this->private_log_.bind(want_rel);
+  this->current_contact_ = contact;
 }
 
 void ChatStore::close_private() {
-  // 先落盘再释放：会话关掉以后没必要再占着几十 KB 的 PSRAM ring
-  const bool flushed = this->private_log_.flush();
-  {
-    std::lock_guard<std::mutex> lock(this->mutex_);
-    this->current_contact_.clear();
+  // 同样是"落盘 → 清会话 → 释放"一把锁做完：以前 flush() 和 release() 之间没有锁，
+  // 恰好在这几十毫秒里到达的一条消息会被 release() 的 swap 直接抹掉（且从未写盘）。
+  std::lock_guard<std::mutex> lock(this->mutex_);
+
+  bool clean = !this->private_log_.dirty();
+  for (int i = 0; i < 3 && !clean; i++) {
+    clean = this->private_log_.flush();
   }
-  if (flushed) {
+  clean = clean && !this->private_log_.dirty();
+
+  this->current_contact_.clear();
+  if (clean) {
     this->private_log_.release();
   } else {
-    ESP_LOGW(TAG, "关闭会话时落盘失败，先在 RAM 里留着");
+    ESP_LOGW(TAG, "关闭会话时落盘不干净，先在 RAM 里留着");
+  }
+}
+
+void ChatStore::flush_now() {
+  std::lock_guard<std::mutex> lock(this->mutex_);
+  for (int i = 0; i < 3 && this->private_log_.dirty(); i++) {
+    if (!this->private_log_.flush()) break;
+  }
+  this->public_log_.flush();
+  if (this->contacts_dirty_) {
+    this->contacts_dirty_ = false;
+    this->write_contacts_locked_();
   }
 }
 
@@ -315,14 +344,15 @@ void ChatStore::append_private(const std::string &contact, const std::string &fr
   ChatRecord rec{};
   rec.set(time, from, content);
 
-  bool active = false;
+  // 判定"是不是当前会话"和真正 append 必须在同一临界区：
+  // 否则判定之后、append 之前若发生会话切换（open/close），这条记录会落进
+  // 一个马上被 load() 清空或 release() 丢弃的 ring 里。
   {
     std::lock_guard<std::mutex> lock(this->mutex_);
-    active = (this->current_contact_ == contact);
-  }
-  if (active) {
-    this->private_log_.append(rec);
-    return;
+    if (this->current_contact_ == contact) {
+      this->private_log_.append(rec);
+      return;
+    }
   }
 
   // 不是当前打开的会话：直接追加一行就行，不需要把它整份读进内存。
