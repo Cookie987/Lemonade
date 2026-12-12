@@ -645,3 +645,78 @@ lv_slider_get_orientation
 lv_slider_is_symmetrical
 # 双向绑定到 subject，需要 LV_USE_OBSERVER
 lv_slider_bind_value
+
+# ---- 动画 ----
+# lv_anim_t 没有工厂函数，模板由 lua_lvgl.cpp 里的 lv.anim_new(obj, prop) 手写分配
+# （prop 是 "x"/"y"/"w"/"h"/"opa"/"bg_opa"/"text_opa"/"tx"/"ty"/"scale_x"/"scale_y"/
+# "rotation" 等，对应 exec_cb 的内置 setter）；删除用 lv.anim_del(obj[, prop])。
+# 下面这些都作用在 anim_new 的返回值上。不要往这里加带 *_cb_t 参数的函数：
+# 生成器会把函数指针当整数传，编得过、传非 0 就崩。
+lv_anim_init
+lv_anim_set_var
+lv_anim_set_values
+lv_anim_set_duration
+lv_anim_set_delay
+lv_anim_set_repeat_count
+lv_anim_set_repeat_delay
+lv_anim_set_reverse_duration
+lv_anim_set_reverse_delay
+lv_anim_set_early_apply
+lv_anim_set_bezier3_param
+lv_anim_start
+lv_anim_pause
+lv_anim_resume
+lv_anim_pause_for
+lv_anim_is_paused
+lv_anim_get_time
+lv_anim_get_playtime
+lv_anim_get_delay
+lv_anim_get_repeat_count
+lv_anim_get_timer
+lv_anim_count_running
+lv_anim_delete_all
+lv_anim_refr_now
+lv_anim_speed
+lv_anim_speed_clamped
+lv_anim_speed_to_time
+
+# 时间线：create 返回真实指针，这一族整条可用；add 的 anim 用 anim_new 造（内部会拷贝）
+lv_anim_timeline_create
+lv_anim_timeline_delete
+lv_anim_timeline_add
+lv_anim_timeline_start
+lv_anim_timeline_restart
+lv_anim_timeline_pause
+lv_anim_timeline_set_reverse
+lv_anim_timeline_set_delay
+lv_anim_timeline_set_repeat_count
+lv_anim_timeline_set_repeat_delay
+lv_anim_timeline_set_progress
+lv_anim_timeline_get_playtime
+lv_anim_timeline_get_progress
+lv_anim_timeline_get_delay
+lv_anim_timeline_get_reverse
+lv_anim_timeline_get_repeat_count
+lv_anim_timeline_get_repeat_delay
+lv_anim_timeline_merge
+
+# 帧动画（LV_USE_ANIMIMG 由 ESPHome 默认打开）。set_src 要 const void*[] 表，
+# 留在 lua_lvgl.cpp 手写，别加进这里。
+lv_animimg_create
+lv_animimg_delete
+lv_animimg_start
+lv_animimg_get_anim
+lv_animimg_get_duration
+lv_animimg_set_duration
+lv_animimg_get_repeat_count
+lv_animimg_set_repeat_count
+lv_animimg_set_reverse_duration
+lv_animimg_set_reverse_delay
+lv_animimg_get_src_count
+
+# 页面切换转场：auto_del 传 false，true 会把源页面删掉
+lv_screen_load_anim
+lv_obj_stop_scroll_anim
+# 9.6 的正式名，lv_obj_set_style_anim_time 是 v8 别名（上面保留给旧脚本）
+lv_obj_set_style_anim_duration
+lv_obj_get_style_anim_duration

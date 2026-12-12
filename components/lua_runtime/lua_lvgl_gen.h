@@ -5727,6 +5727,504 @@ static int l_slider_bind_value(lua_State *L) {
   return 1;
 }
 
+static int l_anim_init(lua_State *L) {
+  lv_anim_t * a0_a = (lv_anim_t *) lua_touserdata(L, 1);
+  lvgl_call_void([=]() { lv_anim_init(a0_a); });
+  return 0;
+}
+
+static int l_anim_set_var(lua_State *L) {
+  lv_anim_t * a0_a = (lv_anim_t *) lua_touserdata(L, 1);
+  void * a1_var = nullptr;
+  if (lua_isstring(L, 2)) {
+    a1_var = (void *) lua_tostring(L, 2);
+  } else if (lua_islightuserdata(L, 2)) {
+    a1_var = lua_touserdata(L, 2);
+  }
+  lvgl_call_void([=]() { lv_anim_set_var(a0_a, a1_var); });
+  return 0;
+}
+
+static int l_anim_set_values(lua_State *L) {
+  lv_anim_t * a0_a = (lv_anim_t *) lua_touserdata(L, 1);
+  int32_t a1_start = (int32_t) luaL_checkinteger(L, 2);
+  int32_t a2_end = (int32_t) luaL_checkinteger(L, 3);
+  lvgl_call_void([=]() { lv_anim_set_values(a0_a, a1_start, a2_end); });
+  return 0;
+}
+
+static int l_anim_set_duration(lua_State *L) {
+  lv_anim_t * a0_a = (lv_anim_t *) lua_touserdata(L, 1);
+  uint32_t a1_duration = (uint32_t) luaL_checkinteger(L, 2);
+  lvgl_call_void([=]() { lv_anim_set_duration(a0_a, a1_duration); });
+  return 0;
+}
+
+static int l_anim_set_delay(lua_State *L) {
+  lv_anim_t * a0_a = (lv_anim_t *) lua_touserdata(L, 1);
+  uint32_t a1_delay = (uint32_t) luaL_checkinteger(L, 2);
+  lvgl_call_void([=]() { lv_anim_set_delay(a0_a, a1_delay); });
+  return 0;
+}
+
+static int l_anim_set_repeat_count(lua_State *L) {
+  lv_anim_t * a0_a = (lv_anim_t *) lua_touserdata(L, 1);
+  uint32_t a1_cnt = (uint32_t) luaL_checkinteger(L, 2);
+  lvgl_call_void([=]() { lv_anim_set_repeat_count(a0_a, a1_cnt); });
+  return 0;
+}
+
+static int l_anim_set_repeat_delay(lua_State *L) {
+  lv_anim_t * a0_a = (lv_anim_t *) lua_touserdata(L, 1);
+  uint32_t a1_delay = (uint32_t) luaL_checkinteger(L, 2);
+  lvgl_call_void([=]() { lv_anim_set_repeat_delay(a0_a, a1_delay); });
+  return 0;
+}
+
+static int l_anim_set_reverse_duration(lua_State *L) {
+  lv_anim_t * a0_a = (lv_anim_t *) lua_touserdata(L, 1);
+  uint32_t a1_duration = (uint32_t) luaL_checkinteger(L, 2);
+  lvgl_call_void([=]() { lv_anim_set_reverse_duration(a0_a, a1_duration); });
+  return 0;
+}
+
+static int l_anim_set_reverse_delay(lua_State *L) {
+  lv_anim_t * a0_a = (lv_anim_t *) lua_touserdata(L, 1);
+  uint32_t a1_delay = (uint32_t) luaL_checkinteger(L, 2);
+  lvgl_call_void([=]() { lv_anim_set_reverse_delay(a0_a, a1_delay); });
+  return 0;
+}
+
+static int l_anim_set_early_apply(lua_State *L) {
+  lv_anim_t * a0_a = (lv_anim_t *) lua_touserdata(L, 1);
+  bool a1_en = (bool) lua_toboolean(L, 2);
+  lvgl_call_void([=]() { lv_anim_set_early_apply(a0_a, a1_en); });
+  return 0;
+}
+
+static int l_anim_set_bezier3_param(lua_State *L) {
+  lv_anim_t * a0_a = (lv_anim_t *) lua_touserdata(L, 1);
+  int16_t a1_x1 = (int16_t) luaL_checkinteger(L, 2);
+  int16_t a2_y1 = (int16_t) luaL_checkinteger(L, 3);
+  int16_t a3_x2 = (int16_t) luaL_checkinteger(L, 4);
+  int16_t a4_y2 = (int16_t) luaL_checkinteger(L, 5);
+  lvgl_call_void([=]() { lv_anim_set_bezier3_param(a0_a, a1_x1, a2_y1, a3_x2, a4_y2); });
+  return 0;
+}
+
+static int l_anim_start(lua_State *L) {
+  const lv_anim_t * a0_a = (const lv_anim_t *) lua_touserdata(L, 1);
+  lv_anim_t * res = lvgl_call_ret([=]() -> lv_anim_t * { return lv_anim_start(a0_a); });
+  if (res) {
+    lua_pushlightuserdata(L, (void *) res);
+  } else {
+    lua_pushnil(L);
+  }
+  return 1;
+}
+
+static int l_anim_pause(lua_State *L) {
+  lv_anim_t * a0_a = (lv_anim_t *) lua_touserdata(L, 1);
+  lvgl_call_void([=]() { lv_anim_pause(a0_a); });
+  return 0;
+}
+
+static int l_anim_resume(lua_State *L) {
+  lv_anim_t * a0_a = (lv_anim_t *) lua_touserdata(L, 1);
+  lvgl_call_void([=]() { lv_anim_resume(a0_a); });
+  return 0;
+}
+
+static int l_anim_pause_for(lua_State *L) {
+  lv_anim_t * a0_a = (lv_anim_t *) lua_touserdata(L, 1);
+  uint32_t a1_ms = (uint32_t) luaL_checkinteger(L, 2);
+  lvgl_call_void([=]() { lv_anim_pause_for(a0_a, a1_ms); });
+  return 0;
+}
+
+static int l_anim_is_paused(lua_State *L) {
+  lv_anim_t * a0_a = (lv_anim_t *) lua_touserdata(L, 1);
+  bool res = lvgl_call_ret([=]() -> bool { return lv_anim_is_paused(a0_a); });
+  lua_pushboolean(L, res);
+  return 1;
+}
+
+static int l_anim_get_time(lua_State *L) {
+  const lv_anim_t * a0_a = (const lv_anim_t *) lua_touserdata(L, 1);
+  uint32_t res = lvgl_call_ret([=]() -> uint32_t { return lv_anim_get_time(a0_a); });
+  lua_pushinteger(L, (lua_Integer) res);
+  return 1;
+}
+
+static int l_anim_get_playtime(lua_State *L) {
+  const lv_anim_t * a0_a = (const lv_anim_t *) lua_touserdata(L, 1);
+  uint32_t res = lvgl_call_ret([=]() -> uint32_t { return lv_anim_get_playtime(a0_a); });
+  lua_pushinteger(L, (lua_Integer) res);
+  return 1;
+}
+
+static int l_anim_get_delay(lua_State *L) {
+  const lv_anim_t * a0_a = (const lv_anim_t *) lua_touserdata(L, 1);
+  uint32_t res = lvgl_call_ret([=]() -> uint32_t { return lv_anim_get_delay(a0_a); });
+  lua_pushinteger(L, (lua_Integer) res);
+  return 1;
+}
+
+static int l_anim_get_repeat_count(lua_State *L) {
+  const lv_anim_t * a0_a = (const lv_anim_t *) lua_touserdata(L, 1);
+  uint32_t res = lvgl_call_ret([=]() -> uint32_t { return lv_anim_get_repeat_count(a0_a); });
+  lua_pushinteger(L, (lua_Integer) res);
+  return 1;
+}
+
+static int l_anim_get_timer(lua_State *L) {
+  lv_timer_t * res = lvgl_call_ret([=]() -> lv_timer_t * { return lv_anim_get_timer(); });
+  if (res) {
+    lua_pushlightuserdata(L, (void *) res);
+  } else {
+    lua_pushnil(L);
+  }
+  return 1;
+}
+
+static int l_anim_count_running(lua_State *L) {
+  uint16_t res = lvgl_call_ret([=]() -> uint16_t { return lv_anim_count_running(); });
+  lua_pushinteger(L, (lua_Integer) res);
+  return 1;
+}
+
+static int l_anim_delete_all(lua_State *L) {
+  lvgl_call_void([=]() { lv_anim_delete_all(); });
+  return 0;
+}
+
+static int l_anim_refr_now(lua_State *L) {
+  lvgl_call_void([=]() { lv_anim_refr_now(); });
+  return 0;
+}
+
+static int l_anim_speed(lua_State *L) {
+  uint32_t a0_speed = (uint32_t) luaL_checkinteger(L, 1);
+  uint32_t res = lvgl_call_ret([=]() -> uint32_t { return lv_anim_speed(a0_speed); });
+  lua_pushinteger(L, (lua_Integer) res);
+  return 1;
+}
+
+static int l_anim_speed_clamped(lua_State *L) {
+  uint32_t a0_speed = (uint32_t) luaL_checkinteger(L, 1);
+  uint32_t a1_min_time = (uint32_t) luaL_checkinteger(L, 2);
+  uint32_t a2_max_time = (uint32_t) luaL_checkinteger(L, 3);
+  uint32_t res = lvgl_call_ret([=]() -> uint32_t { return lv_anim_speed_clamped(a0_speed, a1_min_time, a2_max_time); });
+  lua_pushinteger(L, (lua_Integer) res);
+  return 1;
+}
+
+static int l_anim_speed_to_time(lua_State *L) {
+  uint32_t a0_speed = (uint32_t) luaL_checkinteger(L, 1);
+  int32_t a1_start = (int32_t) luaL_checkinteger(L, 2);
+  int32_t a2_end = (int32_t) luaL_checkinteger(L, 3);
+  uint32_t res = lvgl_call_ret([=]() -> uint32_t { return lv_anim_speed_to_time(a0_speed, a1_start, a2_end); });
+  lua_pushinteger(L, (lua_Integer) res);
+  return 1;
+}
+
+static int l_anim_timeline_create(lua_State *L) {
+  lv_anim_timeline_t * res = lvgl_call_ret([=]() -> lv_anim_timeline_t * { return lv_anim_timeline_create(); });
+  if (res) {
+    lua_pushlightuserdata(L, (void *) res);
+  } else {
+    lua_pushnil(L);
+  }
+  return 1;
+}
+
+static int l_anim_timeline_delete(lua_State *L) {
+  lv_anim_timeline_t * a0_at = (lv_anim_timeline_t *) lua_touserdata(L, 1);
+  lvgl_call_void([=]() { lv_anim_timeline_delete(a0_at); });
+  return 0;
+}
+
+static int l_anim_timeline_add(lua_State *L) {
+  lv_anim_timeline_t * a0_at = (lv_anim_timeline_t *) lua_touserdata(L, 1);
+  uint32_t a1_start_time = (uint32_t) luaL_checkinteger(L, 2);
+  const lv_anim_t * a2_a = (const lv_anim_t *) lua_touserdata(L, 3);
+  lvgl_call_void([=]() { lv_anim_timeline_add(a0_at, a1_start_time, a2_a); });
+  return 0;
+}
+
+static int l_anim_timeline_start(lua_State *L) {
+  lv_anim_timeline_t * a0_at = (lv_anim_timeline_t *) lua_touserdata(L, 1);
+  uint32_t res = lvgl_call_ret([=]() -> uint32_t { return lv_anim_timeline_start(a0_at); });
+  lua_pushinteger(L, (lua_Integer) res);
+  return 1;
+}
+
+static int l_anim_timeline_restart(lua_State *L) {
+  lv_anim_timeline_t * a0_at = (lv_anim_timeline_t *) lua_touserdata(L, 1);
+  uint32_t res = lvgl_call_ret([=]() -> uint32_t { return lv_anim_timeline_restart(a0_at); });
+  lua_pushinteger(L, (lua_Integer) res);
+  return 1;
+}
+
+static int l_anim_timeline_pause(lua_State *L) {
+  lv_anim_timeline_t * a0_at = (lv_anim_timeline_t *) lua_touserdata(L, 1);
+  lvgl_call_void([=]() { lv_anim_timeline_pause(a0_at); });
+  return 0;
+}
+
+static int l_anim_timeline_set_reverse(lua_State *L) {
+  lv_anim_timeline_t * a0_at = (lv_anim_timeline_t *) lua_touserdata(L, 1);
+  bool a1_reverse = (bool) lua_toboolean(L, 2);
+  lvgl_call_void([=]() { lv_anim_timeline_set_reverse(a0_at, a1_reverse); });
+  return 0;
+}
+
+static int l_anim_timeline_set_delay(lua_State *L) {
+  lv_anim_timeline_t * a0_at = (lv_anim_timeline_t *) lua_touserdata(L, 1);
+  uint32_t a1_delay = (uint32_t) luaL_checkinteger(L, 2);
+  lvgl_call_void([=]() { lv_anim_timeline_set_delay(a0_at, a1_delay); });
+  return 0;
+}
+
+static int l_anim_timeline_set_repeat_count(lua_State *L) {
+  lv_anim_timeline_t * a0_at = (lv_anim_timeline_t *) lua_touserdata(L, 1);
+  uint32_t a1_cnt = (uint32_t) luaL_checkinteger(L, 2);
+  lvgl_call_void([=]() { lv_anim_timeline_set_repeat_count(a0_at, a1_cnt); });
+  return 0;
+}
+
+static int l_anim_timeline_set_repeat_delay(lua_State *L) {
+  lv_anim_timeline_t * a0_at = (lv_anim_timeline_t *) lua_touserdata(L, 1);
+  uint32_t a1_delay = (uint32_t) luaL_checkinteger(L, 2);
+  lvgl_call_void([=]() { lv_anim_timeline_set_repeat_delay(a0_at, a1_delay); });
+  return 0;
+}
+
+static int l_anim_timeline_set_progress(lua_State *L) {
+  lv_anim_timeline_t * a0_at = (lv_anim_timeline_t *) lua_touserdata(L, 1);
+  uint16_t a1_progress = (uint16_t) luaL_checkinteger(L, 2);
+  lvgl_call_void([=]() { lv_anim_timeline_set_progress(a0_at, a1_progress); });
+  return 0;
+}
+
+static int l_anim_timeline_get_playtime(lua_State *L) {
+  lv_anim_timeline_t * a0_at = (lv_anim_timeline_t *) lua_touserdata(L, 1);
+  uint32_t res = lvgl_call_ret([=]() -> uint32_t { return lv_anim_timeline_get_playtime(a0_at); });
+  lua_pushinteger(L, (lua_Integer) res);
+  return 1;
+}
+
+static int l_anim_timeline_get_progress(lua_State *L) {
+  lv_anim_timeline_t * a0_at = (lv_anim_timeline_t *) lua_touserdata(L, 1);
+  uint16_t res = lvgl_call_ret([=]() -> uint16_t { return lv_anim_timeline_get_progress(a0_at); });
+  lua_pushinteger(L, (lua_Integer) res);
+  return 1;
+}
+
+static int l_anim_timeline_get_delay(lua_State *L) {
+  lv_anim_timeline_t * a0_at = (lv_anim_timeline_t *) lua_touserdata(L, 1);
+  uint32_t res = lvgl_call_ret([=]() -> uint32_t { return lv_anim_timeline_get_delay(a0_at); });
+  lua_pushinteger(L, (lua_Integer) res);
+  return 1;
+}
+
+static int l_anim_timeline_get_reverse(lua_State *L) {
+  lv_anim_timeline_t * a0_at = (lv_anim_timeline_t *) lua_touserdata(L, 1);
+  bool res = lvgl_call_ret([=]() -> bool { return lv_anim_timeline_get_reverse(a0_at); });
+  lua_pushboolean(L, res);
+  return 1;
+}
+
+static int l_anim_timeline_get_repeat_count(lua_State *L) {
+  lv_anim_timeline_t * a0_at = (lv_anim_timeline_t *) lua_touserdata(L, 1);
+  uint32_t res = lvgl_call_ret([=]() -> uint32_t { return lv_anim_timeline_get_repeat_count(a0_at); });
+  lua_pushinteger(L, (lua_Integer) res);
+  return 1;
+}
+
+static int l_anim_timeline_get_repeat_delay(lua_State *L) {
+  lv_anim_timeline_t * a0_at = (lv_anim_timeline_t *) lua_touserdata(L, 1);
+  uint32_t res = lvgl_call_ret([=]() -> uint32_t { return lv_anim_timeline_get_repeat_delay(a0_at); });
+  lua_pushinteger(L, (lua_Integer) res);
+  return 1;
+}
+
+static int l_anim_timeline_merge(lua_State *L) {
+  lv_anim_timeline_t * a0_dest = (lv_anim_timeline_t *) lua_touserdata(L, 1);
+  const lv_anim_timeline_t * a1_src = (const lv_anim_timeline_t *) lua_touserdata(L, 2);
+  int32_t a2_delay = (int32_t) luaL_checkinteger(L, 3);
+  lvgl_call_void([=]() { lv_anim_timeline_merge(a0_dest, a1_src, a2_delay); });
+  return 0;
+}
+
+static int l_animimg_create(lua_State *L) {
+  lv_obj_t * a0_parent = (lv_obj_t *) check_obj(L, 1);
+  if (a0_parent == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  lv_obj_t * res = lvgl_call_ret([=]() -> lv_obj_t * { return lv_animimg_create(a0_parent); });
+  if (res) {
+    lua_pushlightuserdata(L, (void *) res);
+  } else {
+    lua_pushnil(L);
+  }
+  return 1;
+}
+
+static int l_animimg_delete(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  bool res = lvgl_call_ret([=]() -> bool { return lv_animimg_delete(a0_obj); });
+  lua_pushboolean(L, res);
+  return 1;
+}
+
+static int l_animimg_start(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_animimg_start(a0_obj); });
+  return 0;
+}
+
+static int l_animimg_get_anim(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  lv_anim_t * res = lvgl_call_ret([=]() -> lv_anim_t * { return lv_animimg_get_anim(a0_obj); });
+  if (res) {
+    lua_pushlightuserdata(L, (void *) res);
+  } else {
+    lua_pushnil(L);
+  }
+  return 1;
+}
+
+static int l_animimg_get_duration(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  uint32_t res = lvgl_call_ret([=]() -> uint32_t { return lv_animimg_get_duration(a0_obj); });
+  lua_pushinteger(L, (lua_Integer) res);
+  return 1;
+}
+
+static int l_animimg_set_duration(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  uint32_t a1_duration = (uint32_t) luaL_checkinteger(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_animimg_set_duration(a0_obj, a1_duration); });
+  return 0;
+}
+
+static int l_animimg_get_repeat_count(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  uint32_t res = lvgl_call_ret([=]() -> uint32_t { return lv_animimg_get_repeat_count(a0_obj); });
+  lua_pushinteger(L, (lua_Integer) res);
+  return 1;
+}
+
+static int l_animimg_set_repeat_count(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  uint32_t a1_count = (uint32_t) luaL_checkinteger(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_animimg_set_repeat_count(a0_obj, a1_count); });
+  return 0;
+}
+
+static int l_animimg_set_reverse_duration(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  uint32_t a1_duration = (uint32_t) luaL_checkinteger(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_animimg_set_reverse_duration(a0_obj, a1_duration); });
+  return 0;
+}
+
+static int l_animimg_set_reverse_delay(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  uint32_t a1_duration = (uint32_t) luaL_checkinteger(L, 2);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_animimg_set_reverse_delay(a0_obj, a1_duration); });
+  return 0;
+}
+
+static int l_animimg_get_src_count(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  uint8_t res = lvgl_call_ret([=]() -> uint8_t { return lv_animimg_get_src_count(a0_obj); });
+  lua_pushinteger(L, (lua_Integer) res);
+  return 1;
+}
+
+static int l_screen_load_anim(lua_State *L) {
+  lv_obj_t * a0_scr = (lv_obj_t *) check_obj(L, 1);
+  lv_screen_load_anim_t a1_anim_type = (lv_screen_load_anim_t) luaL_checkinteger(L, 2);
+  uint32_t a2_time = (uint32_t) luaL_checkinteger(L, 3);
+  uint32_t a3_delay = (uint32_t) luaL_checkinteger(L, 4);
+  bool a4_auto_del = (bool) lua_toboolean(L, 5);
+  if (a0_scr == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_screen_load_anim(a0_scr, a1_anim_type, a2_time, a3_delay, a4_auto_del); });
+  return 0;
+}
+
+static int l_obj_stop_scroll_anim(lua_State *L) {
+  const lv_obj_t * a0_obj = (const lv_obj_t *) check_obj(L, 1);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_obj_stop_scroll_anim(a0_obj); });
+  return 0;
+}
+
+static int l_obj_set_style_anim_duration(lua_State *L) {
+  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
+  uint32_t a1_value = (uint32_t) luaL_checkinteger(L, 2);
+  lv_style_selector_t a2_selector = (lv_style_selector_t) luaL_checkinteger(L, 3);
+  if (a0_obj == nullptr) {
+    return 0;
+  }
+  lvgl_call_void([=]() { lv_obj_set_style_anim_duration(a0_obj, a1_value, a2_selector); });
+  return 0;
+}
+
+static int l_obj_get_style_anim_duration(lua_State *L) {
+  const lv_obj_t * a0_obj = (const lv_obj_t *) check_obj(L, 1);
+  lv_part_t a1_part = (lv_part_t) luaL_checkinteger(L, 2);
+  if (a0_obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+  uint32_t res = lvgl_call_ret([=]() -> uint32_t { return lv_obj_get_style_anim_duration(a0_obj, a1_part); });
+  lua_pushinteger(L, (lua_Integer) res);
+  return 1;
+}
+
 static void register_lvgl_gen(lua_State *L) {
   lua_pushcfunction(L, l_obj_create);
   lua_setfield(L, -2, "obj_create");
@@ -6726,6 +7224,126 @@ static void register_lvgl_gen(lua_State *L) {
   lua_setfield(L, -2, "slider_is_symmetrical");
   lua_pushcfunction(L, l_slider_bind_value);
   lua_setfield(L, -2, "slider_bind_value");
+  lua_pushcfunction(L, l_anim_init);
+  lua_setfield(L, -2, "anim_init");
+  lua_pushcfunction(L, l_anim_set_var);
+  lua_setfield(L, -2, "anim_set_var");
+  lua_pushcfunction(L, l_anim_set_values);
+  lua_setfield(L, -2, "anim_set_values");
+  lua_pushcfunction(L, l_anim_set_duration);
+  lua_setfield(L, -2, "anim_set_duration");
+  lua_pushcfunction(L, l_anim_set_delay);
+  lua_setfield(L, -2, "anim_set_delay");
+  lua_pushcfunction(L, l_anim_set_repeat_count);
+  lua_setfield(L, -2, "anim_set_repeat_count");
+  lua_pushcfunction(L, l_anim_set_repeat_delay);
+  lua_setfield(L, -2, "anim_set_repeat_delay");
+  lua_pushcfunction(L, l_anim_set_reverse_duration);
+  lua_setfield(L, -2, "anim_set_reverse_duration");
+  lua_pushcfunction(L, l_anim_set_reverse_delay);
+  lua_setfield(L, -2, "anim_set_reverse_delay");
+  lua_pushcfunction(L, l_anim_set_early_apply);
+  lua_setfield(L, -2, "anim_set_early_apply");
+  lua_pushcfunction(L, l_anim_set_bezier3_param);
+  lua_setfield(L, -2, "anim_set_bezier3_param");
+  lua_pushcfunction(L, l_anim_start);
+  lua_setfield(L, -2, "anim_start");
+  lua_pushcfunction(L, l_anim_pause);
+  lua_setfield(L, -2, "anim_pause");
+  lua_pushcfunction(L, l_anim_resume);
+  lua_setfield(L, -2, "anim_resume");
+  lua_pushcfunction(L, l_anim_pause_for);
+  lua_setfield(L, -2, "anim_pause_for");
+  lua_pushcfunction(L, l_anim_is_paused);
+  lua_setfield(L, -2, "anim_is_paused");
+  lua_pushcfunction(L, l_anim_get_time);
+  lua_setfield(L, -2, "anim_get_time");
+  lua_pushcfunction(L, l_anim_get_playtime);
+  lua_setfield(L, -2, "anim_get_playtime");
+  lua_pushcfunction(L, l_anim_get_delay);
+  lua_setfield(L, -2, "anim_get_delay");
+  lua_pushcfunction(L, l_anim_get_repeat_count);
+  lua_setfield(L, -2, "anim_get_repeat_count");
+  lua_pushcfunction(L, l_anim_get_timer);
+  lua_setfield(L, -2, "anim_get_timer");
+  lua_pushcfunction(L, l_anim_count_running);
+  lua_setfield(L, -2, "anim_count_running");
+  lua_pushcfunction(L, l_anim_delete_all);
+  lua_setfield(L, -2, "anim_delete_all");
+  lua_pushcfunction(L, l_anim_refr_now);
+  lua_setfield(L, -2, "anim_refr_now");
+  lua_pushcfunction(L, l_anim_speed);
+  lua_setfield(L, -2, "anim_speed");
+  lua_pushcfunction(L, l_anim_speed_clamped);
+  lua_setfield(L, -2, "anim_speed_clamped");
+  lua_pushcfunction(L, l_anim_speed_to_time);
+  lua_setfield(L, -2, "anim_speed_to_time");
+  lua_pushcfunction(L, l_anim_timeline_create);
+  lua_setfield(L, -2, "anim_timeline_create");
+  lua_pushcfunction(L, l_anim_timeline_delete);
+  lua_setfield(L, -2, "anim_timeline_delete");
+  lua_pushcfunction(L, l_anim_timeline_add);
+  lua_setfield(L, -2, "anim_timeline_add");
+  lua_pushcfunction(L, l_anim_timeline_start);
+  lua_setfield(L, -2, "anim_timeline_start");
+  lua_pushcfunction(L, l_anim_timeline_restart);
+  lua_setfield(L, -2, "anim_timeline_restart");
+  lua_pushcfunction(L, l_anim_timeline_pause);
+  lua_setfield(L, -2, "anim_timeline_pause");
+  lua_pushcfunction(L, l_anim_timeline_set_reverse);
+  lua_setfield(L, -2, "anim_timeline_set_reverse");
+  lua_pushcfunction(L, l_anim_timeline_set_delay);
+  lua_setfield(L, -2, "anim_timeline_set_delay");
+  lua_pushcfunction(L, l_anim_timeline_set_repeat_count);
+  lua_setfield(L, -2, "anim_timeline_set_repeat_count");
+  lua_pushcfunction(L, l_anim_timeline_set_repeat_delay);
+  lua_setfield(L, -2, "anim_timeline_set_repeat_delay");
+  lua_pushcfunction(L, l_anim_timeline_set_progress);
+  lua_setfield(L, -2, "anim_timeline_set_progress");
+  lua_pushcfunction(L, l_anim_timeline_get_playtime);
+  lua_setfield(L, -2, "anim_timeline_get_playtime");
+  lua_pushcfunction(L, l_anim_timeline_get_progress);
+  lua_setfield(L, -2, "anim_timeline_get_progress");
+  lua_pushcfunction(L, l_anim_timeline_get_delay);
+  lua_setfield(L, -2, "anim_timeline_get_delay");
+  lua_pushcfunction(L, l_anim_timeline_get_reverse);
+  lua_setfield(L, -2, "anim_timeline_get_reverse");
+  lua_pushcfunction(L, l_anim_timeline_get_repeat_count);
+  lua_setfield(L, -2, "anim_timeline_get_repeat_count");
+  lua_pushcfunction(L, l_anim_timeline_get_repeat_delay);
+  lua_setfield(L, -2, "anim_timeline_get_repeat_delay");
+  lua_pushcfunction(L, l_anim_timeline_merge);
+  lua_setfield(L, -2, "anim_timeline_merge");
+  lua_pushcfunction(L, l_animimg_create);
+  lua_setfield(L, -2, "animimg_create");
+  lua_pushcfunction(L, l_animimg_delete);
+  lua_setfield(L, -2, "animimg_delete");
+  lua_pushcfunction(L, l_animimg_start);
+  lua_setfield(L, -2, "animimg_start");
+  lua_pushcfunction(L, l_animimg_get_anim);
+  lua_setfield(L, -2, "animimg_get_anim");
+  lua_pushcfunction(L, l_animimg_get_duration);
+  lua_setfield(L, -2, "animimg_get_duration");
+  lua_pushcfunction(L, l_animimg_set_duration);
+  lua_setfield(L, -2, "animimg_set_duration");
+  lua_pushcfunction(L, l_animimg_get_repeat_count);
+  lua_setfield(L, -2, "animimg_get_repeat_count");
+  lua_pushcfunction(L, l_animimg_set_repeat_count);
+  lua_setfield(L, -2, "animimg_set_repeat_count");
+  lua_pushcfunction(L, l_animimg_set_reverse_duration);
+  lua_setfield(L, -2, "animimg_set_reverse_duration");
+  lua_pushcfunction(L, l_animimg_set_reverse_delay);
+  lua_setfield(L, -2, "animimg_set_reverse_delay");
+  lua_pushcfunction(L, l_animimg_get_src_count);
+  lua_setfield(L, -2, "animimg_get_src_count");
+  lua_pushcfunction(L, l_screen_load_anim);
+  lua_setfield(L, -2, "screen_load_anim");
+  lua_pushcfunction(L, l_obj_stop_scroll_anim);
+  lua_setfield(L, -2, "obj_stop_scroll_anim");
+  lua_pushcfunction(L, l_obj_set_style_anim_duration);
+  lua_setfield(L, -2, "obj_set_style_anim_duration");
+  lua_pushcfunction(L, l_obj_get_style_anim_duration);
+  lua_setfield(L, -2, "obj_get_style_anim_duration");
 
   // LVGL integer macros and enum constants
   set_int_field(L, "ALIGN_BOTTOM_LEFT", LV_ALIGN_BOTTOM_LEFT);

@@ -1,6 +1,7 @@
 #include "lua_lvgl.h"
 
 #include <cctype>
+#include <cstring>
 #include <functional>
 #include <string>
 #include <unordered_map>
@@ -126,6 +127,8 @@ struct LuaLvglContext {
   std::unordered_map<lv_font_t *, LuaFontKind> fonts;
   // lv.subject_int() 创建的 subject，脚本结束时统一删除
   std::unordered_set<lv_subject_t *> subjects;
+  // lv.anim_new() 分配的 lv_anim_t 模板，脚本结束时统一删除
+  std::unordered_set<lv_anim_t *> anims;
 };
 static void ensure_page_lock() {
   if (g_page_lock == nullptr) {
@@ -2097,6 +2100,138 @@ static int l_timer_del(lua_State *L) {
   return 0;
 }
 
+// ---- 动画 ----
+//
+// lv_anim_t 没有工厂函数：lv_anim_init() 要求调用方给内存，lv_anim_start() 返回的是
+// 动画链表里的**活对象**（和传进去的模板不是同一个指针）。所以 Lua 侧的模板只能由
+// C 侧分配——这里手写生产者 anim_new()，由 ctx->anims 托管，脚本结束时连同正在跑的
+// 动画一起清掉；其余 setter/getter（anim_set_values / anim_start / anim_pause ...）
+// 全部走 lvgl_bindings.txt 生成。
+//
+// exec_cb 是 C 函数指针，Lua 传不过来，所以用属性名映射到 LVGL 自带的 setter。
+// 用法：local a = lv.anim_new(obj, "x") → 设值/时长 → local run = lv.anim_start(a)
+// 之后要 pause/resume 的是 `run`，模板 `a` 只在 start 之前有意义。
+
+static void anim_text_opa_cb(void *var, int32_t value) {
+  lv_obj_set_style_text_opa(static_cast<lv_obj_t *>(var), (lv_opa_t) value, 0);
+}
+
+static void anim_translate_x_cb(void *var, int32_t value) {
+  lv_obj_set_style_translate_x(static_cast<lv_obj_t *>(var), (lv_coord_t) value, 0);
+}
+
+static void anim_translate_y_cb(void *var, int32_t value) {
+  lv_obj_set_style_translate_y(static_cast<lv_obj_t *>(var), (lv_coord_t) value, 0);
+}
+
+static void anim_scale_x_cb(void *var, int32_t value) {
+  lv_obj_set_style_transform_scale_x(static_cast<lv_obj_t *>(var), value, 0);
+}
+
+static void anim_scale_y_cb(void *var, int32_t value) {
+  lv_obj_set_style_transform_scale_y(static_cast<lv_obj_t *>(var), value, 0);
+}
+
+// 单位是 0.1 度，和 lv_obj_set_style_transform_rotation() 一致
+static void anim_rotation_cb(void *var, int32_t value) {
+  lv_obj_set_style_transform_rotation(static_cast<lv_obj_t *>(var), value, 0);
+}
+
+struct LuaAnimProp {
+  const char *name;
+  lv_anim_exec_xcb_t cb;
+};
+
+// 表放在函数内做局部静态：函数指针之间的交叉转换在动态初始化里完成，避免静态初始化期
+// 对常量表达式的限制。末尾用 {nullptr, nullptr} 收尾，省一个容易写错的计数。
+static const LuaAnimProp *anim_props() {
+  static const LuaAnimProp props[] = {
+      {"x", (lv_anim_exec_xcb_t) lv_obj_set_x},
+      {"y", (lv_anim_exec_xcb_t) lv_obj_set_y},
+      {"w", (lv_anim_exec_xcb_t) lv_obj_set_width},
+      {"width", (lv_anim_exec_xcb_t) lv_obj_set_width},
+      {"h", (lv_anim_exec_xcb_t) lv_obj_set_height},
+      {"height", (lv_anim_exec_xcb_t) lv_obj_set_height},
+      {"opa", anim_opa_cb},
+      {"bg_opa", anim_bg_opa_cb},
+      {"text_opa", anim_text_opa_cb},
+      {"tx", anim_translate_x_cb},
+      {"translate_x", anim_translate_x_cb},
+      {"ty", anim_translate_y_cb},
+      {"translate_y", anim_translate_y_cb},
+      {"zoom_x", anim_scale_x_cb},
+      {"scale_x", anim_scale_x_cb},
+      {"zoom_y", anim_scale_y_cb},
+      {"scale_y", anim_scale_y_cb},
+      {"angle", anim_rotation_cb},
+      {"rotation", anim_rotation_cb},
+      {nullptr, nullptr},
+  };
+  return props;
+}
+
+static const LuaAnimProp *find_anim_prop(const char *name) {
+  if (name == nullptr) return nullptr;
+  for (const LuaAnimProp *prop = anim_props(); prop->name != nullptr; prop++) {
+    if (strcmp(prop->name, name) == 0) return prop;
+  }
+  return nullptr;
+}
+
+// lv.anim_new(obj, prop) -> anim，未知 prop 直接报错，免得静默成 no-op
+static int l_anim_new(lua_State *L) {
+  lv_obj_t *obj = check_obj(L, 1);
+  if (obj == nullptr) {
+    lua_pushnil(L);
+    return 1;
+  }
+
+  const char *prop_name = luaL_checkstring(L, 2);
+  const LuaAnimProp *prop = find_anim_prop(prop_name);
+  if (prop == nullptr) {
+    return luaL_error(L, "unknown anim prop: %s", prop_name);
+  }
+
+  LuaLvglContext *ctx = get_lvgl_ctx(L);
+  if (ctx == nullptr || !ctx->alive) {
+    lua_pushnil(L);
+    return 1;
+  }
+
+  // lv_anim_init 只清零并初始化这个结构体本身，不碰 LVGL 的动画链表，可以在 Lua 任务上做
+  auto *anim = new lv_anim_t;
+  lv_anim_init(anim);
+  lv_anim_set_var(anim, obj);
+  lv_anim_set_exec_cb(anim, prop->cb);
+  ctx->anims.insert(anim);
+
+  lua_pushlightuserdata(L, anim);
+  return 1;
+}
+
+// lv.anim_del(obj[, prop]) -> bool，省略 prop 时删掉该对象上的全部动画
+static int l_anim_del(lua_State *L) {
+  lv_obj_t *obj = check_obj(L, 1);
+  if (obj == nullptr) {
+    lua_pushboolean(L, false);
+    return 1;
+  }
+
+  lv_anim_exec_xcb_t exec_cb = nullptr;
+  if (!lua_isnoneornil(L, 2)) {
+    const char *prop_name = luaL_checkstring(L, 2);
+    const LuaAnimProp *prop = find_anim_prop(prop_name);
+    if (prop == nullptr) {
+      return luaL_error(L, "unknown anim prop: %s", prop_name);
+    }
+    exec_cb = prop->cb;
+  }
+
+  bool deleted = lvgl_call_ret([=]() -> bool { return lv_anim_delete(obj, exec_cb); });
+  lua_pushboolean(L, deleted);
+  return 1;
+}
+
 static int l_btnmatrix_get_selected_btn(lua_State *L) {
   const lv_obj_t *obj = check_obj(L, 1);
   if (obj == nullptr) {
@@ -2353,6 +2488,11 @@ void register_lvgl_api(lua_State *L, const std::string &script_path) {
   lua_setfield(L, -2, "batch_end");
 
   register_lvgl_gen(L);
+
+  lua_pushcfunction(L, l_anim_new);
+  lua_setfield(L, -2, "anim_new");
+  lua_pushcfunction(L, l_anim_del);
+  lua_setfield(L, -2, "anim_del");
 
   lua_pushcfunction(L, l_obj_add_event_cb);
   lua_setfield(L, -2, "obj_add_event_cb");
@@ -2674,6 +2814,20 @@ void cleanup_lvgl_api(lua_State *L) {
   for (LuaEventCb *cb : event_cbs) {
     if (cb == nullptr) continue;
     delete_lua_event_cb(L, cb);
+  }
+
+  // 动画：LVGL 删控件时不会连带删挂在它上面的动画（只重置滚动动画），脚本退出时不掐掉，
+  // 下一帧的 anim_timer 就会去操作已经释放的 var。先按模板的 var/exec_cb 删活对象，再放模板。
+  std::vector<lv_anim_t *> anims(ctx->anims.begin(), ctx->anims.end());
+  ctx->anims.clear();
+  if (!anims.empty()) {
+    (void) lvgl_call_ret([anims]() -> int {
+      for (lv_anim_t *a : anims) {
+        if (a != nullptr) lv_anim_delete(a->var, a->exec_cb);
+      }
+      return 0;
+    });
+    for (lv_anim_t *a : anims) delete a;
   }
 
   // The widgets this script built still reference the fonts/subjects that are freed below.
