@@ -94,7 +94,8 @@ changelog/                     ← 每个版本一份，发布时被当作 relea
 - 仓库里的 `packages/lua/com.lemonade.<app>/` 就是设备上 `/sdcard/opt/<app_id>/` 的镜像：`manifest.json` + `main.lua` + `init.lua` + `assets/` + `lib/`。
 - 应用私有数据在 `/sdcard/var/opt/<app_id>/`（`app.data_path()` / `fskv`），升级卸载不会丢；**别把持久数据写进应用目录**。
 - `lib/sys.lua` 的现状：多数应用自带一份（从 `packages/lua/lib/sys.lua` 复制，`novel` 是精简变体），`music` / `uvk5` 没有，走运行时的共享路径 `/sdcard/lib/?.lua`。不要修改sys.lua
-- 应用后台约 3 秒挂起、PSRAM 低于 1MB 才真正停止，所以状态变化要及时持久化。
+- 应用后台约 3 秒挂起、PSRAM 低于 512KB 才真正停止，所以状态变化要及时持久化。
+- **Lua 标准库被裁剪**：`debug` 只留 `traceback`；表的 `__gc` 禁用；没有 `os.exit/execute/remove/rename`、`package.loadlib`、`dofile`、`loadfile`；`io` 暂时保留。停止是协作式的（1000 条指令一次的钩子 + `rtos.receive` 分片），`pcall` 吞不掉。改 Lua 绑定或标准库相关代码前先读 `docs/lua-app-development.md` 的「停止与生命周期」「标准库与沙箱」两节。
 - 文档：`docs/lua-app-development.md`（应用写法、uikit 声明式 UI（较为简单的ui构建可以不用）、actor 模型）、`docs/lua-api-reference.md`（API 索引）、`docs/lua-app-store.md`（索引/ZIP/安装校验规范）。
 
 ## 版本与发布

@@ -1,6 +1,15 @@
 # Lua 运行时 API 参考
 
-本文档按当前 `components/lua_runtime/` 实现整理。除 Lua 标准库外，运行时会注入全局对象：`log`、`rtos`、`esp`、`lemonade`、`app`、`switch`、`rtttl`、`lvgl`、`ui`、`fskv`，并注册 `json`、`http` 模块。
+本文档按当前 `components/lua_runtime/` 实现整理。除受限制的 Lua 标准库（见下面的「Lua 标准库与沙箱」）外，运行时会注入全局对象：`log`、`rtos`、`esp`、`lemonade`、`app`、`switch`、`rtttl`、`lvgl`、`ui`、`fskv`，并注册 `json`、`http` 模块。
+
+## Lua 标准库与沙箱
+
+标准库不是全量开放。完整规则和原因见 [lua-app-development.md 的「标准库与沙箱」](lua-app-development.md#标准库与沙箱)，这里只列结论：
+
+- **保留**：`string`、`table`、`math`、`utf8`、`coroutine`、`package`、`collectgarbage`、`require`、`os.time` / `os.date` / `os.clock` / `os.difftime`、`io`、`debug.traceback`。
+- **移除**：`debug` 除 `traceback` 外的全部函数（`sethook`、`getregistry`、`setmetatable`、`getinfo`、upvalue 系列…）；`os.exit` / `os.execute` / `os.remove` / `os.rename` / `os.tmpname` / `os.setlocale`；`package.loadlib`；`dofile`；`loadfile`。
+- **禁止**：表的 `__gc` —— `setmetatable(t, {__gc = ...})` 会报错。运行时自己的 userdata（`fskv` 迭代器、`io` 文件等）的 C finalizer 正常执行。
+- 脚本无法安装/卸载钩子；`pcall` / `xpcall` / `coroutine.resume` 不能吞掉停止请求。
 
 ## 全局函数
 
@@ -55,7 +64,7 @@ log.info("hello", "started", app.package())
 
 函数：
 
-- `rtos.receive([timeout_ms]) -> msg, param, exparam`：从运行时队列读取消息。超时返回 `-1`。
+- `rtos.receive([timeout_ms]) -> msg, param, exparam`：从运行时队列读取消息。超时返回 `-1`。每个 100 ms 分片检查一次停止请求，是应用最常用的停止边界。
 - `rtos.timer_start(id, timeout_ms[, repeat]) -> 1|0`：启动定时器。`repeat == 0` 为单次，非 0 为周期。
 - `rtos.timer_stop(id)`：停止定时器。
 - `rtos.reboot()`：当前实现会拒绝脚本重启请求，只写日志。
@@ -122,6 +131,12 @@ local sys = require("sys")
 
 - `sys.run()`：持续调用 `sys.safeRun()`。
 - `sys.safeRun()`：分发 Lua 消息并从 `rtos.receive()` 读取底层消息。
+
+停止语义：
+
+- `sys.wait` / `sys.run` 内部都走 `rtos.receive`，每个 100 ms 分片检查一次停止请求，所以它是最可靠的“停止边界”。
+- 停止不是 `coroutine.close`，也不是交给脚本处理的普通错误：`pcall` / `xpcall` 捕获到它时会重新抛出；不要指望在清理代码里“接住”停止。
+- 纯 Lua 死循环（包括 `sys.taskInit` 协程里的）会由每 1000 条指令一次的计数钩子打断；只有 C 调用内部无法中断。
 
 ## `esp`
 

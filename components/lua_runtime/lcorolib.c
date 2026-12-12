@@ -18,6 +18,8 @@
 #include "lualib.h"
 #include "llimits.h"
 
+#include "lua_abort.h"
+
 
 static lua_State *getco (lua_State *L) {
   lua_State *co = lua_tothread(L, 1);
@@ -59,6 +61,11 @@ static int luaB_coresume (lua_State *L) {
   int r;
   r = auxresume(L, co, lua_gettop(L) - 1);
   if (l_unlikely(r < 0)) {
+    /* lua_runtime: 停止信号不能变成 false,err 交给脚本（sys.lua 会记条日志继续跑） */
+    if (lua_runtime_abort_pending(L)) {
+      lua_pushliteral(L, LUA_RUNTIME_ABORT_MESSAGE);
+      return lua_error(L);
+    }
     lua_pushboolean(L, 0);
     lua_insert(L, -2);
     return 2;  /* return false + error message */

@@ -21,6 +21,8 @@
 #include "lualib.h"
 #include "llimits.h"
 
+#include "lua_abort.h"
+
 
 static int luaB_print (lua_State *L) {
   int n = lua_gettop(L);  /* number of arguments */
@@ -142,6 +144,19 @@ static int luaB_setmetatable (lua_State *L) {
   luaL_argexpected(L, t == LUA_TNIL || t == LUA_TTABLE, 2, "nil or table");
   if (l_unlikely(luaL_getmetafield(L, 1, "__metatable") != LUA_TNIL))
     return luaL_error(L, "cannot change a protected metatable");
+  if (t == LUA_TTABLE) {
+    /* lua_runtime: 禁止给表挂 __gc。表的 finalizer 是 Lua 代码，会在 GC 元方法里
+    ** 执行，而那里为 GC 一致性关掉了所有钩子（lgc.c 的 GCTM）——一个死循环的
+    ** finalizer 就再也停不下来。运行时自己的 userdata finalizer 是 C 实现，不受影响。
+    ** 用 rawget：luaC_checkfinalizer 也是直接查 __gc，不走 __index。 */
+    lua_pushliteral(L, "__gc");
+    lua_rawget(L, 2);
+    if (!lua_isnil(L, -1)) {
+      lua_pop(L, 1);
+      return luaL_error(L, "table finalizers (__gc) are not allowed");
+    }
+    lua_pop(L, 1);
+  }
   lua_settop(L, 2);
   lua_setmetatable(L, 1);
   return 1;
@@ -470,6 +485,11 @@ static int luaB_select (lua_State *L) {
 */
 static int finishpcall (lua_State *L, int status, lua_KContext extra) {
   if (l_unlikely(status != LUA_OK && status != LUA_YIELD)) {  /* error? */
+    /* lua_runtime: 停止请求不是普通错误，pcall/xpcall 不能把它吞成 false, msg */
+    if (lua_runtime_abort_pending(L)) {
+      lua_pushliteral(L, LUA_RUNTIME_ABORT_MESSAGE);
+      return lua_error(L);  /* 重新抛出，一路走到顶层 lua_pcall */
+    }
     lua_pushboolean(L, 0);  /* first result (false) */
     lua_pushvalue(L, -2);  /* error message */
     return 2;  /* return false, msg */

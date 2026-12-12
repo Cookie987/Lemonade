@@ -115,7 +115,7 @@ sys.run()
 - UI 回调需要 `lv.poll_events()` 分发；示例用 16ms 循环定时器。
 - 第一次 `lv.poll_events()`（或主动调用 `ui.ready()`）之前页面不会切到前台，所以建界面时不会“一个个出现”；一般不需要手动调用 `ui.ready()`。
 - 结尾调用 `sys.run()` 进入调度循环。
-- 应用切到后台约 3 秒后会被**挂起**（任务暂停、定时器冻结，内存和状态保留，切回时立即恢复）；只有 PSRAM 剩余低于 1MB 时，运行时才会停止最老的后台应用并释放它的 Lua 状态和页面。请在状态变化时及时持久化（`fskv` / `app.data_path`）。
+- 应用切到后台约 3 秒后会被**挂起**（任务暂停、定时器冻结，内存和状态保留，切回时立即恢复）；只有 PSRAM 剩余低于 512 KB 时，运行时才会停止最老的后台应用并释放它的 Lua 状态和页面。请在状态变化时及时持久化（`fskv` / `app.data_path`）。
 
 ## 资源路径
 
@@ -235,7 +235,7 @@ sys.run()
 - **UI actor**：LVGL 所在的主线程是唯一碰控件的线程；app 的 `lv.*` 调用是投递给它的消息，按顺序执行。
 - **App actor**：每个 app 的 Lua 状态在独立任务上，状态只被自己的任务修改；`uikit` 把一轮状态变化合并成一次 UI 事务。
 - **Worker actor**：HTTP 在独立 worker 上执行，完成后通过 `MSG_HTTP` 把结果投回 app；Lua 任务和 UI 线程都不被阻塞。
-- **生命周期**：后台约 3 秒挂起（任务暂停、定时器冻结），只有 PSRAM 低于 1MB 才停止并释放；见“最小应用”里的说明。
+- **生命周期**：后台约 3 秒挂起（任务暂停、定时器冻结），只有 PSRAM 低于 512 KB 才停止并释放；见“最小应用”里的说明。
 - 为什么不让 Lua 直接跑在 UI 线程：JSON/文件/UI 构建这类耗时 Lua 会直接卡住渲染和触摸。actor 拆分让 UI 线程只做 UI，app 再慢也不影响状态栏/返回手势；代价是 `lv.*` 走消息队列，`uikit` 的 diff + batch 把消息压到每帧一次事务。
 
 ## 存储
@@ -320,6 +320,53 @@ local past = rtos.localTime(1700000000)   -- 指定 epoch 也行
 ## 中文输入
 
 Lua 应用可以像聊天页一样用固件里的拼音输入法，见 `docs/lua-api-reference.md` 的 `keyboard_set_candidate_list` / `keyboard_reset_ime`。要点是给键盘挂一个候选词容器，并**不要**覆盖键盘的默认 map（`英`/`中` 切换键在默认 map 里）。
+
+## 停止与生命周期
+
+应用停止是**协作式**的：运行时置一个 abort 标记，脚本在下一个“边界”自己退出，而不是从外部删任务或释放 Lua 状态（外部释放会踩到正在执行的 Lua 堆和 `g_storage_lock`，那条路是故意不做的）。
+
+边界包括：
+
+- **每 1000 条 Lua VM 指令**一次指令计数钩子，主线程和所有协程都装了。纯 Lua 死循环（`while true do end`）也会在这里被打断。
+- `sys.wait` / `rtos.receive` 的每个 100 ms 分片，`delay_ms` 的每个 50 ms 分片。
+- `lv.poll_events`、同步 `http.request` 的传输过程。
+- 后台挂起（park）时的 100 ms 轮询。
+
+几个重要结论：
+
+- `pcall` / `xpcall` / `coroutine.resume` **不能吞掉停止**：捕获到错误时如果正在停止，运行时会重新抛出，一路走到顶层。不要用 `while true do pcall(...) end` 之类的结构来扛停止。
+- 只有 **C 调用内部**不能被中断（FATFS 读写、`luaL_loadfile` 编译、原生 C 循环）。它们返回后，下一条 VM 指令就会退出。真正永不返回的 C 调用没有安全的中断办法，只能重启设备。
+- 停止时运行时会做 C 侧清理（LVGL 回调/定时器、HTTP 请求、`rtos` 定时器、Lua 状态），然后释放页面。**不要依赖 Lua 侧的收尾逻辑**：表的 `__gc` 已被禁止，停止路径上也不保证你的 `pcall` 清理块会执行。状态变化要及时持久化（`fskv` / `app.data_path`）。
+- 后台约 3 秒挂起（任务暂停、定时器冻结），PSRAM 剩余低于 512 KB 时才会停止最老的后台应用并释放它的 Lua 状态和页面。
+
+## 标准库与沙箱
+
+Lua 标准库不是全量开放的：能装/摘钩子、绕过 SD 闸门、直接退出进程的入口被摘掉。目的有两个——保证“任何脚本都能被停止”，以及避免脚本绕过存储层的并发保护。
+
+保留（正常使用）：
+
+- `string`、`table`、`math`、`utf8`、`coroutine`、`package`、`collectgarbage`
+- `require`（Lua 模块，按 `package.path` 搜索；`json`、`http` 是运行时预注册的模块，直接从 `package.loaded` 命中）
+- `os.time` / `os.date` / `os.clock` / `os.difftime`（注意 `os.date` 在设备上是 UTC，见「时间与日期」）
+- `io`（暂时保留，见下）
+- `debug.traceback`（`sys.lua` 的错误回显要用）
+
+移除/禁止：
+
+| 入口 | 原因 |
+| --- | --- |
+| `debug` 除 `traceback` 外的全部函数（`sethook`、`getregistry`、`setmetatable`、`getinfo`、upvalue 系列…） | 钩子和注册表是停止判定的一部分，不能让脚本改；`debug.setmetatable` 还能绕过下面的 `__gc` 限制 |
+| `os.exit`、`os.execute`、`os.remove`、`os.rename`、`os.tmpname`、`os.setlocale` | 直接退出进程，或绕过 `lua_storage_enter()` 的 SD 闸门改文件 |
+| `package.loadlib` | 原生动态库入口；设备上没有 dlopen，本来也加载不了 |
+| `dofile`、`loadfile` | 直接用 `fopen` 读文件，绕开 SD 闸门 |
+| 表的 `__gc` | `setmetatable(t, {__gc = ...})` 会报错。GC 元方法里钩子是关的，Lua finalizer 死循环会让脚本停不下来；运行时的 userdata（`fskv` 迭代器、`io` 文件等）的 C finalizer 不受影响 |
+
+注意：
+
+- `setmetatable` 只禁止**表**挂 `__gc`；脚本没有创建 userdata 的能力，也不存在“用 userdata 绕过”的路径。
+- 即使通过 `getmetatable(file)` 之类把运行时 userdata 元表的 `__gc` 改成 Lua 函数，GC 也会忽略它（只执行 C 函数 finalizer），所以不用担心这种写法让应用停不下来。
+- 没有 `debug.sethook`，脚本无法安装/卸载任何钩子。
+- `require` 加载 Lua 文件时内部走 `luaL_loadfile`（`fopen`），**不经过** SD 闸门；`io.open` 同理。这两个是当前仅剩的、可能和 `usb_msc` 抢 SD 的口子。应用应尽量在启动阶段完成 `require`，运行期文件读写优先用 `fskv` 和 `fs`。`io` 暂时保留（`com.lemonade.novel` 在用），后续给 `fs` 补齐文件 API 后会移除。
 
 ## 开发建议
 

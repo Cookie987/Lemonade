@@ -972,7 +972,11 @@ static void GCTM (lua_State *L) {
   lua_assert(!g->gcemergency);
   setgcovalue(L, &v, udata2finalize(g));
   tm = luaT_gettmbyobj(L, &v, TM_GC);
-  if (!notm(tm)) {  /* is there a finalizer? */
+  /* lua_runtime: 只执行 C 实现的 finalizer。脚本可能通过 getmetatable() 改掉运行时
+  ** userdata 元表的 __gc（注册之后仍会在这里重新查表），换成 Lua 函数或带 __call 的
+  ** 表；GC 元方法期间钩子是关的，那种死循环停不下来。C finalizer（lua_pushcfunction
+  ** 产生的是 light C function，不是 C closure，所以不能只认 ttisCclosure）继续执行。 */
+  if (!notm(tm) && ttisfunction(tm) && !ttisLclosure(tm)) {  /* C finalizer? */
     TStatus status;
     lu_byte oldah = L->allowhook;
     lu_byte oldgcstp  = g->gcstp;
@@ -1067,8 +1071,15 @@ static void correctpointers (global_State *g, GCObject *o) {
 */
 void luaC_checkfinalizer (lua_State *L, GCObject *o, Table *mt) {
   global_State *g = G(L);
+  const TValue *tm;
+  /* lua_runtime: 只允许 C 实现的 finalizer（运行时的 userdata 用），脚本写的 Lua
+  ** 函数 finalizer 一律不登记。GC 元方法执行时所有钩子都被关掉（GCTM 里的
+  ** allowhook = 0），一个死循环的 Lua finalizer 会让脚本再也停不下来。 */
+  tm = gfasttm(g, mt, TM_GC);
   if (tofinalize(o) ||                 /* obj. is already marked... */
-      gfasttm(g, mt, TM_GC) == NULL ||    /* or has no finalizer... */
+      tm == NULL ||                        /* or has no finalizer... */
+      !ttisfunction(tm) ||                 /* or it is not a function... */
+      ttisLclosure(tm) ||                  /* or it is a Lua function... */
       (g->gcstp & GCSTPCLS))                   /* or closing state? */
     return;  /* nothing to be done */
   else {  /* move 'o' to 'finobj' list */

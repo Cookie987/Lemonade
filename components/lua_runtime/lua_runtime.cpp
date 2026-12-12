@@ -1,5 +1,7 @@
 #include "lua_runtime.h"
 
+#include "lua_abort.h"
+
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -89,6 +91,10 @@ struct RtosTimer {
 struct RtosContext {
   QueueHandle_t queue{nullptr};
   SemaphoreHandle_t lock{nullptr};
+  // park 用的唤醒信号量：任务挂起时阻塞在它上面（不是 vTaskSuspend），
+  // resume/stop 用 xSemaphoreGive 唤醒，计数会保留，不会在"刚置 parked、
+  // 还没 suspend"的窗口里丢唤醒。
+  SemaphoreHandle_t park_sem{nullptr};
   std::unordered_map<int, RtosTimer *> timers;
   // Timers that were disarmed but may still have a callback running on the esp_timer task.
   // Only the owning task frees them, once no callback is in flight (sweep_retired_timers).
@@ -131,8 +137,6 @@ static constexpr uint32_t APP_BACKGROUND_PAUSE_MS = 3000;
 // 停后台应用的水位：剩余 PSRAM 低于它才动手。1 MB 时经常出现"所有应用都停了、剩余还是很少"
 // ——说明占内存的已经不是应用，停它们既救不回多少又让切回变慢，所以降到 0.5 MB，只做兜底。
 static constexpr size_t APP_LOW_PSRAM_BYTES = 512 * 1024;
-static const char *CTX_KEY = "lua_runtime.ctx";
-static const char *ABORT_GEN_KEY = "lua_runtime.abort_generation";
 static volatile bool g_ota_active = false;
 static volatile uint32_t g_abort_generation = 0;
 static constexpr uint32_t UID_NAME_HASH = 2557596578U;
@@ -145,45 +149,32 @@ static RtosContext *get_ctx(lua_State *L);
 static void sample_ctx_memory(lua_State *L, RtosContext *ctx);
 static void maybe_sample_ctx_memory(lua_State *L, RtosContext *ctx);
 
-static void set_abort_generation(lua_State *L, uint32_t generation) {
-  lua_pushlightuserdata(L, (void *) &ABORT_GEN_KEY);
-  lua_pushinteger(L, generation);
-  lua_settable(L, LUA_REGISTRYINDEX);
-}
-
-static uint32_t get_abort_generation(lua_State *L) {
-  lua_pushlightuserdata(L, (void *) &ABORT_GEN_KEY);
-  lua_gettable(L, LUA_REGISTRYINDEX);
-  uint32_t generation = (uint32_t) lua_tointeger(L, -1);
-  lua_pop(L, 1);
-  return generation;
+// 停止判定只读 RtosContext（存放在 state 的 extra space 里，脚本完全看不见），不再走
+// registry：registry 能被 debug.getregistry 摸到并改掉，而“该不该停”不能被脚本关掉。
+static bool ctx_stopped(RtosContext *ctx) {
+  if (ctx == nullptr) return false;
+  return ctx->abort_requested || ctx->abort_generation != g_abort_generation;
 }
 
 void lua_abort_if_ota(lua_State *L) {
   if (ota_is_active()) {
     luaL_error(L, "Lua script aborted because OTA is in progress");
   }
-  if (get_abort_generation(L) != g_abort_generation) {
+  if (ctx_stopped(get_ctx(L))) {
     luaL_error(L, "Lua script aborted because runtime abort was requested");
   }
 }
 
 bool lua_stop_pending(lua_State *L) {
   if (ota_is_active()) return true;
-  if (get_abort_generation(L) != g_abort_generation) return true;
-  RtosContext *ctx = get_ctx(L);
-  return ctx != nullptr && ctx->abort_requested;
+  return ctx_stopped(get_ctx(L));
 }
 
 void lua_abort_if_stopped(lua_State *L) {
   if (ota_is_active()) {
     luaL_error(L, "Lua script aborted because OTA is in progress");
   }
-  RtosContext *ctx = get_ctx(L);
-  if (ctx != nullptr && ctx->abort_requested) {
-    luaL_error(L, "Lua script aborted because runtime abort was requested");
-  }
-  if (get_abort_generation(L) != g_abort_generation) {
+  if (ctx_stopped(get_ctx(L))) {
     luaL_error(L, "Lua script aborted because runtime abort was requested");
   }
 }
@@ -295,18 +286,16 @@ static bool take_pending_restart(const std::string &path) {
   xSemaphoreGive(g_run_lock);
   return pending;
 }
+// ctx 存在每个 state 的 extra space 里（lua_getextraspace，LUA_EXTRASPACE = sizeof(void*)）：
+// 不是普通的 Lua 表，脚本拿不到也改不了；lua_newthread() 会把主线程这块内存拷给新协程，
+// 所以钩子在协程里同样能读到 ctx。以前放 registry，脚本用 debug.getregistry() 就能把
+// lua_runtime.ctx 置 nil，让所有 abort 检查失效。
 static void set_ctx(lua_State *L, RtosContext *ctx) {
-  lua_pushlightuserdata(L, (void *) &CTX_KEY);
-  lua_pushlightuserdata(L, ctx);
-  lua_settable(L, LUA_REGISTRYINDEX);
+  *static_cast<RtosContext **>(lua_getextraspace(L)) = ctx;
 }
 
 static RtosContext *get_ctx(lua_State *L) {
-  lua_pushlightuserdata(L, (void *) &CTX_KEY);
-  lua_gettable(L, LUA_REGISTRYINDEX);
-  auto *ctx = static_cast<RtosContext *>(lua_touserdata(L, -1));
-  lua_pop(L, 1);
-  return ctx;
+  return *static_cast<RtosContext **>(lua_getextraspace(L));
 }
 
 // ---------------------------------------------------------------- app lifecycle
@@ -414,15 +403,13 @@ static void resume_app_script(const std::string &path) {
   if (it != g_ctx_by_path.end() && it->second != nullptr) {
     RtosContext *ctx = it->second;
     ctx->pause_requested = false;
-    if (ctx->parked && ctx->task != nullptr) {
-      vTaskResume(ctx->task);
-    }
+    if (ctx->park_sem != nullptr) xSemaphoreGive(ctx->park_sem);
   }
   xSemaphoreGive(g_ctx_lock);
 }
 
 // Set the per-state abort flag and wake the script: a dummy rtos message wakes a task
-// blocked in sys.wait, and a parked task is resumed so it can observe the abort flag.
+// blocked in sys.wait, and the park semaphore wakes a task parked in maybe_pause_app().
 static void stop_app_script(const std::string &path) {
   ensure_lifecycle_locks();
   if (g_ctx_lock == nullptr) return;
@@ -432,9 +419,8 @@ static void stop_app_script(const std::string &path) {
     RtosContext *ctx = it->second;
     ctx->abort_requested = true;
     ctx->pause_requested = false;
-    if (ctx->parked && ctx->task != nullptr) {
-      vTaskResume(ctx->task);
-    } else if (ctx->queue != nullptr) {
+    if (ctx->park_sem != nullptr) xSemaphoreGive(ctx->park_sem);
+    if (ctx->queue != nullptr) {
       RtosMsg msg{};
       xQueueSend(ctx->queue, &msg, 0);
     }
@@ -761,17 +747,25 @@ static void resume_ctx_timers(RtosContext *ctx) {
 }
 
 // Cooperative suspend: the Lua task parks itself at the rtos.receive boundary, where it
-// holds no locks and its timers can be frozen safely. The main task resumes it with
-// vTaskResume when the app becomes visible again.
+// holds no locks and its timers can be frozen safely. Park is "block on the park semaphore",
+// not vTaskSuspend(nullptr): the semaphore count survives a give that lands in the window
+// between setting parked and blocking, so a resume/stop can never be lost. The 100 ms
+// timeout is only a fallback so an abort is observed within one tick even if all wakeups
+// are dropped.
 static void maybe_pause_app(lua_State *L, RtosContext *ctx) {
   if (ctx == nullptr || !ctx->pause_requested) return;
-  ctx->pause_requested = false;
   pause_ctx_timers(ctx);
   ctx->parked = true;
-  vTaskSuspend(nullptr);
+  while (ctx->pause_requested && !lua_stop_pending(L)) {
+    if (ctx->park_sem != nullptr) {
+      xSemaphoreTake(ctx->park_sem, pdMS_TO_TICKS(100));
+    } else {
+      vTaskDelay(pdMS_TO_TICKS(100));
+    }
+  }
   ctx->parked = false;
-  if (ctx->abort_requested) {
-    luaL_error(L, "Lua script aborted because runtime abort was requested");
+  if (lua_stop_pending(L)) {
+    lua_abort_if_stopped(L);  // 抛出（abort / OTA 各自的文案）
   }
   resume_ctx_timers(ctx);
 }
@@ -801,9 +795,7 @@ static int rtos_receive(lua_State *L) {
 
   // Per-app stop is deferred to this boundary: never raise from inside a blocking C call
   // (e.g. esp_http_client), otherwise its close/cleanup is skipped and resources leak.
-  if (ctx->abort_requested) {
-    luaL_error(L, "Lua script aborted because runtime abort was requested");
-  }
+  lua_abort_if_stopped(L);
 
   maybe_pause_app(L, ctx);
 
@@ -815,7 +807,8 @@ static int rtos_receive(lua_State *L) {
   RtosMsg msg{0, 0, 0};
   if (timeout < 0) {
     while (true) {
-      lua_abort_if_ota(L);
+      // 同下面的等待循环：唤醒消息可能被丢，单应用 stop 必须在每个 100 ms 片里被看到。
+      lua_abort_if_stopped(L);
       // Event-driven USB delivery: runs on this task, which owns the Lua state.
       // If a batch was handed to a Lua callback (which typically sys.publish()es),
       // bail out now so sys.run() can dispatch the message queue; otherwise a
@@ -838,7 +831,9 @@ static int rtos_receive(lua_State *L) {
   } else {
     int remaining = timeout;
     while (true) {
-      lua_abort_if_ota(L);
+      // 等待循环里也要认单应用 stop_app()：唤醒消息是零等待 xQueueSend，队列满时会丢，
+      // 只靠它会让阻塞在 sys.wait(INF) 的脚本永远看不到停止请求。
+      lua_abort_if_stopped(L);
       if (lua_usb_rtos_pump(L)) {
         lua_pushinteger(L, -1);
         return 1;
@@ -1326,6 +1321,10 @@ static void rtos_cleanup(RtosContext &ctx) {
   if (ctx.lock) {
     vSemaphoreDelete(ctx.lock);
     ctx.lock = nullptr;
+  }
+  if (ctx.park_sem) {
+    vSemaphoreDelete(ctx.park_sem);
+    ctx.park_sem = nullptr;
   }
 }
 
@@ -1820,6 +1819,58 @@ LuaMemoryInfo LuaRuntime::memory_info() {
   return info;
 }
 
+#ifndef LUA_RUNTIME_STUB
+// ------------------------------------------------------------------ 高危库
+// 脚本能装/摘钩子、摸注册表、直接读写 SD、直接退出进程的入口全部摘掉。
+// debug 只留 traceback（sys.lua 的错误回显要用）；sethook/getregistry/setmetatable/
+// upvalue 系列都是停止机制或隔离的破坏面。
+static void remove_global_field(lua_State *L, const char *table, const char *name) {
+  if (lua_getglobal(L, table) == LUA_TTABLE) {
+    lua_pushnil(L);
+    lua_setfield(L, -2, name);
+  }
+  lua_pop(L, 1);
+}
+
+static void install_safe_libs(lua_State *L) {
+  // debug：重建一个只有 traceback 的表，并把 package.loaded.debug 指过去，
+  // 否则 require("debug") 还能拿回旧表。
+  if (lua_getglobal(L, "debug") == LUA_TTABLE) {
+    lua_getfield(L, -1, "traceback"); /* debug, tb */
+    lua_newtable(L);                  /* debug, tb, new */
+    if (!lua_isnil(L, -2)) {
+      lua_pushvalue(L, -2);             /* debug, tb, new, tb */
+      lua_setfield(L, -2, "traceback"); /* new.traceback = tb */
+    }
+    lua_pushvalue(L, -1);   /* debug, tb, new, new */
+    lua_setglobal(L, "debug"); /* debug, tb, new */
+    lua_getglobal(L, "package");
+    if (lua_istable(L, -1)) {
+      lua_getfield(L, -1, "loaded");
+      if (lua_istable(L, -1)) {
+        lua_pushvalue(L, -3);         /* new */
+        lua_setfield(L, -2, "debug"); /* loaded.debug = new */
+      }
+      lua_pop(L, 1); /* loaded */
+    }
+    lua_pop(L, 1); /* package */
+    lua_pop(L, 3); /* debug, tb, new */
+  } else {
+    lua_pop(L, 1);
+  }
+
+  // os：能删/改 SD 上的文件（绕开 lua_storage_enter 的闸门），还能直接退出进程。
+  static const char *const OS_REMOVE[] = {"exit", "execute", "remove", "rename", "tmpname", "setlocale"};
+  for (const char *name : OS_REMOVE) {
+    remove_global_field(L, "os", name);
+  }
+  // 设备上没有原生模块加载；这两个用 fopen 直接读文件，同样绕开 SD 闸门。
+  remove_global_field(L, "package", "loadlib");
+  remove_global_field(L, "_G", "dofile");
+  remove_global_field(L, "_G", "loadfile");
+}
+#endif  // LUA_RUNTIME_STUB
+
 bool LuaRuntime::run_file(const std::string &path) {
 #ifdef LUA_RUNTIME_STUB
   ESP_LOGE(TAG, "Lua runtime is in stub mode. Add Lua sources and disable enable_stub.");
@@ -1859,6 +1910,7 @@ bool LuaRuntime::run_file(const std::string &path) {
   RtosContext ctx;
   ctx.queue = xQueueCreate(16, sizeof(RtosMsg));
   ctx.lock = xSemaphoreCreateMutex();
+  ctx.park_sem = xSemaphoreCreateBinary();
   ctx.task = xTaskGetCurrentTaskHandle();
   ctx.path = path;
   ctx.abort_generation = g_abort_generation;
@@ -1872,13 +1924,16 @@ bool LuaRuntime::run_file(const std::string &path) {
   if (ctx.lock == nullptr) {
     ESP_LOGE(TAG, "rtos.lock create failed");
   }
+  if (ctx.park_sem == nullptr) {
+    ESP_LOGE(TAG, "rtos.park semaphore create failed");
+  }
 
   // esp_timer is initialized by the ESP-IDF/ESPHome startup and esp_timer_create()
   // initializes it lazily if needed. Calling esp_timer_init() here for every script just
   // logs "Task is already initialized" (once per app script).
 
   luaL_openlibs(L);
-  set_abort_generation(L, g_abort_generation);
+  install_safe_libs(L);
   ctx.abort_generation = g_abort_generation;
   register_base_api(L, path, this);
   set_package_path(L, path);
@@ -2017,4 +2072,17 @@ bool LuaRuntime::run_file_async(const std::string &path) {
 
 }  // namespace lua_runtime
 }  // namespace esphome
+
+// Lua 核心（lbaselib.c 的 pcall/xpcall、lcorolib.c 的 coroutine.resume）用它判断
+// “当前错误是不是停止信号”。C 链接，声明在 lua_abort.h。Lua 的 .c 在 stub 模式下
+// 也会编译，所以这个符号必须无条件存在。
+extern "C" int lua_runtime_abort_pending(struct lua_State *L) {
+#ifdef LUA_RUNTIME_STUB
+  (void) L;
+  return 0;
+#else
+  return esphome::lua_runtime::lua_stop_pending(L) ? 1 : 0;
+#endif
+}
+
 
