@@ -77,6 +77,18 @@ log.info("hello", "started", app.package())
 - `rtos.setPaths(path1[, path2[, path3[, path4]]])`：向 `package.path` 前追加模块路径。路径里 `%s` 会替换成 `?`。
 - `rtos.nop()`
 - `rtos.autoCollectMem([period[, mid[, high]]])`：配置自动 GC 策略。
+- `rtos.millis() -> integer`：自启动起的**单调**毫秒（64 位，不回绕）。
+- `rtos.micros() -> integer`：同上，微秒。
+
+  为什么需要它们：`os.time()` / `rtos.localTime()` 是挂钟，SNTP 同步或手动对时会让它跳变，算 `t2 - t1` 可能得到负数；`os.clock()` 是 CPU 时间，任务睡眠或等消息时几乎不走。测历时、节流、帧率统计一律用 `rtos.millis()`。
+
+  `rtos.millis()` / `rtos.micros()` 与 LVGL 的 tick 无关，也不受 `lv.tick_get` 影响，随时可读、无副作用。跨 49.7 天不需要特殊处理（64 位不回绕）。
+
+  ```lua
+  local start = rtos.millis()
+  -- ... 干活 ...
+  log.info("bench", string.format("%d ms", rtos.millis() - start))
+  ```
 - `rtos.localTime([epoch]) -> table`：按**固件配置的时区**把 epoch（默认现在）转换成日期时间。
 
   返回字段：`year`、`month`、`day`、`hour`、`minute`、`second`、`weekday`（0=周日，与 `os.date("*t").wday - 1` 一致）、`yearday`、`isdst`、`unix`、`valid`。

@@ -1,6 +1,7 @@
 #include "lua_lvgl.h"
 
 #include <cctype>
+#include <cmath>
 #include <cstring>
 #include <functional>
 #include <string>
@@ -2105,11 +2106,16 @@ static int l_timer_del(lua_State *L) {
 // lv_anim_t 没有工厂函数：lv_anim_init() 要求调用方给内存，lv_anim_start() 返回的是
 // 动画链表里的**活对象**（和传进去的模板不是同一个指针）。所以 Lua 侧的模板只能由
 // C 侧分配——这里手写生产者 anim_new()，由 ctx->anims 托管，脚本结束时连同正在跑的
-// 动画一起清掉；其余 setter/getter（anim_set_values / anim_start / anim_pause ...）
-// 全部走 lvgl_bindings.txt 生成。
+// 动画一起清掉。
 //
-// exec_cb 是 C 函数指针，Lua 传不过来，所以用属性名映射到 LVGL 自带的 setter。
-// 用法：local a = lv.anim_new(obj, "x") → 设值/时长 → local run = lv.anim_start(a)
+// 手写的一共三个，都是绕函数指针（exec_cb / path_cb）或用户级 ergonomics 的：
+//   anim_new(obj, prop)                     属性名 → 内置 setter
+//   anim_set_path(a, name[, x1..y2])        曲线名 → lv_anim_path_*，bezier 顺便换算定点
+//   anim_del(obj[, prop])                   lv_anim_delete 的 exec_cb 参数另外两个入口都绕不开
+// 其余 setter/getter（anim_set_values / anim_start / anim_pause ...）全部走
+// lvgl_bindings.txt 生成。
+//
+// 用法：local a = lv.anim_new(obj, "x") → 设值/时长/曲线 → local run = lv.anim_start(a)
 // 之后要 pause/resume 的是 `run`，模板 `a` 只在 start 之前有意义。
 
 static void anim_text_opa_cb(void *var, int32_t value) {
@@ -2207,6 +2213,73 @@ static int l_anim_new(lua_State *L) {
 
   lua_pushlightuserdata(L, anim);
   return 1;
+}
+
+struct LuaAnimPath {
+  const char *name;
+  lv_anim_path_cb_t cb;
+};
+
+// 同样是局部静态：函数指针交叉转换放在动态初始化里做
+static const LuaAnimPath *anim_paths() {
+  static const LuaAnimPath paths[] = {
+      {"linear", lv_anim_path_linear},
+      {"ease_in", lv_anim_path_ease_in},
+      {"ease_out", lv_anim_path_ease_out},
+      {"ease_in_out", lv_anim_path_ease_in_out},
+      {"overshoot", lv_anim_path_overshoot},
+      {"bounce", lv_anim_path_bounce},
+      {"step", lv_anim_path_step},
+      {"bezier", lv_anim_path_custom_bezier3},
+      {nullptr, nullptr},
+  };
+  return paths;
+}
+
+static const LuaAnimPath *find_anim_path(const char *name) {
+  if (name == nullptr) return nullptr;
+  for (const LuaAnimPath *path = anim_paths(); path->name != nullptr; path++) {
+    if (strcmp(path->name, name) == 0) return path;
+  }
+  return nullptr;
+}
+
+// lv.anim_set_path(anim, name[, x1, y1, x2, y2])
+//
+// name 取上表；"bezier" 时后四个参数是 0..1 的浮点控制点（允许 >1 做超调），这里替调用方
+// 换算成 LVGL 的 1/1024 定点——直接暴露 lv_anim_set_bezier3_param 的话，Lua 侧得写
+// 338 才能表达 0.33，写成 0 会静默退化成直线。lv_anim_init 的默认曲线是 linear。
+static int l_anim_set_path(lua_State *L) {
+  auto *anim = static_cast<lv_anim_t *>(lua_touserdata(L, 1));
+  if (anim == nullptr) return 0;
+
+  const char *name = luaL_checkstring(L, 2);
+  const LuaAnimPath *path = find_anim_path(name);
+  if (path == nullptr) {
+    return luaL_error(L, "unknown anim path: %s", name);
+  }
+
+  bool custom = path->cb == lv_anim_path_custom_bezier3;
+  int16_t points[4] = {0, 0, 0, 0};
+  if (custom) {
+    if (lua_isnoneornil(L, 3)) {
+      return luaL_error(L, "anim path 'bezier' needs x1, y1, x2, y2");
+    }
+    for (int i = 0; i < 4; i++) {
+      double value = luaL_checknumber(L, 3 + i);
+      if (value < -4.0 || value > 4.0) {
+        return luaL_error(L, "anim bezier control point out of range: %.3f", value);
+      }
+      points[i] = (int16_t) lround(value * (double) LV_BEZIER_VAL_MAX);
+    }
+  }
+
+  // 只改模板结构体自身，不动 LVGL 的动画链表，可以在 Lua 任务上直接做
+  lv_anim_set_path_cb(anim, path->cb);
+  if (custom) {
+    lv_anim_set_bezier3_param(anim, points[0], points[1], points[2], points[3]);
+  }
+  return 0;
 }
 
 // lv.anim_del(obj[, prop]) -> bool，省略 prop 时删掉该对象上的全部动画
@@ -2428,6 +2501,197 @@ static int l_canvas_draw_rect(lua_State *L) {
   });
   return 0;
 }
+
+// 下面几个原语是同一套路：init_layer → 填 dsc → lv_draw_* → finish_layer。
+// 每次调用都会各起一个 layer 并在结束时等绘制完成，元素多时优先考虑改成一次性绘制。
+
+// lv.canvas_draw_text(canvas, x, y, text [, color [, opa [, font]]])
+// font 传 lv.font_load(...) 的返回值，省略则用 lv_font_get_default()。
+static int l_canvas_draw_text(lua_State *L) {
+  lv_obj_t *canvas = check_obj(L, 1);
+  if (canvas == nullptr) return 0;
+  int32_t x = (int32_t) luaL_checkinteger(L, 2);
+  int32_t y = (int32_t) luaL_checkinteger(L, 3);
+  size_t len = 0;
+  const char *text = luaL_checklstring(L, 4, &len);
+  uint32_t color = (uint32_t) luaL_optinteger(L, 5, 0xFFFFFF);
+  lv_opa_t opa = (lv_opa_t) luaL_optinteger(L, 6, LV_OPA_COVER);
+  const lv_font_t *font = nullptr;
+  if (lua_islightuserdata(L, 7)) {
+    font = static_cast<const lv_font_t *>(lua_touserdata(L, 7));
+  }
+  std::string text_copy(text != nullptr ? text : "", len);
+
+  lvgl_call_void([=]() {
+    lv_draw_label_dsc_t dsc;
+    lv_draw_label_dsc_init(&dsc);
+    dsc.text = text_copy.c_str();
+    dsc.font = font != nullptr ? font : lv_font_get_default();
+    dsc.color = lv_color_hex(color);
+    dsc.opa = opa;
+
+    // text_length 是"字符数"不是字节数，UTF-8 中文不能按 len 填，留 0 表示画到 '\0'
+    lv_point_t size;
+    lv_text_get_size(&size, dsc.text, dsc.font, dsc.letter_space, dsc.line_space, LV_COORD_MAX,
+                     LV_TEXT_FLAG_NONE);
+
+    lv_area_t area;
+    area.x1 = x;
+    area.y1 = y;
+    area.x2 = x + size.x - 1;
+    area.y2 = y + size.y - 1;
+
+    lv_layer_t layer;
+    lv_canvas_init_layer(canvas, &layer);
+    lv_draw_label(&layer, &dsc, &area);
+    lv_canvas_finish_layer(canvas, &layer);
+  });
+  return 0;
+}
+
+// lv.canvas_draw_line(canvas, x1, y1, x2, y2 [, width [, color [, opa [, round]]]])
+static int l_canvas_draw_line(lua_State *L) {
+  lv_obj_t *canvas = check_obj(L, 1);
+  if (canvas == nullptr) return 0;
+  int32_t x1 = (int32_t) luaL_checkinteger(L, 2);
+  int32_t y1 = (int32_t) luaL_checkinteger(L, 3);
+  int32_t x2 = (int32_t) luaL_checkinteger(L, 4);
+  int32_t y2 = (int32_t) luaL_checkinteger(L, 5);
+  int32_t width = (int32_t) luaL_optinteger(L, 6, 1);
+  uint32_t color = (uint32_t) luaL_optinteger(L, 7, 0xFFFFFF);
+  lv_opa_t opa = (lv_opa_t) luaL_optinteger(L, 8, LV_OPA_COVER);
+  bool round = lua_toboolean(L, 9);
+
+  lvgl_call_void([=]() {
+    lv_draw_line_dsc_t dsc;
+    lv_draw_line_dsc_init(&dsc);
+    dsc.p1.x = x1;
+    dsc.p1.y = y1;
+    dsc.p2.x = x2;
+    dsc.p2.y = y2;
+    dsc.width = width < 1 ? 1 : width;
+    dsc.color = lv_color_hex(color);
+    dsc.opa = opa;
+    dsc.round_start = round ? 1 : 0;
+    dsc.round_end = round ? 1 : 0;
+
+    lv_layer_t layer;
+    lv_canvas_init_layer(canvas, &layer);
+    lv_draw_line(&layer, &dsc);
+    lv_canvas_finish_layer(canvas, &layer);
+  });
+  return 0;
+}
+
+// lv.canvas_draw_arc(canvas, cx, cy, radius, start_angle, end_angle [, width [, color [, opa [, rounded]]]])
+// 角度按 LVGL 约定：0° 在 3 点方向，90° 在 6 点方向。
+static int l_canvas_draw_arc(lua_State *L) {
+  lv_obj_t *canvas = check_obj(L, 1);
+  if (canvas == nullptr) return 0;
+  int32_t cx = (int32_t) luaL_checkinteger(L, 2);
+  int32_t cy = (int32_t) luaL_checkinteger(L, 3);
+  int32_t radius = (int32_t) luaL_checkinteger(L, 4);
+  int32_t start_angle = (int32_t) luaL_checkinteger(L, 5);
+  int32_t end_angle = (int32_t) luaL_checkinteger(L, 6);
+  int32_t width = (int32_t) luaL_optinteger(L, 7, 1);
+  uint32_t color = (uint32_t) luaL_optinteger(L, 8, 0xFFFFFF);
+  lv_opa_t opa = (lv_opa_t) luaL_optinteger(L, 9, LV_OPA_COVER);
+  bool rounded = lua_toboolean(L, 10);
+
+  lvgl_call_void([=]() {
+    lv_draw_arc_dsc_t dsc;
+    lv_draw_arc_dsc_init(&dsc);
+    dsc.center.x = cx;
+    dsc.center.y = cy;
+    dsc.radius = (uint16_t) (radius < 0 ? 0 : radius);
+    dsc.start_angle = start_angle;
+    dsc.end_angle = end_angle;
+    dsc.width = width < 1 ? 1 : width;
+    dsc.color = lv_color_hex(color);
+    dsc.opa = opa;
+    dsc.rounded = rounded ? 1 : 0;
+
+    lv_layer_t layer;
+    lv_canvas_init_layer(canvas, &layer);
+    lv_draw_arc(&layer, &dsc);
+    lv_canvas_finish_layer(canvas, &layer);
+  });
+  return 0;
+}
+
+// lv.canvas_draw_image(canvas, x, y, src [, opa])
+// src 和 lv.img_set_src 一样：文件路径（相对路径按脚本目录解析）或 lightuserdata 指针。
+static int l_canvas_draw_image(lua_State *L) {
+  lv_obj_t *canvas = check_obj(L, 1);
+  if (canvas == nullptr) return 0;
+  int32_t x = (int32_t) luaL_checkinteger(L, 2);
+  int32_t y = (int32_t) luaL_checkinteger(L, 3);
+
+  const void *src = nullptr;
+  std::string normalized_path;
+  if (lua_isstring(L, 4)) {
+    normalized_path = normalize_lvgl_fs_path(L, lua_tostring(L, 4));
+    src = normalized_path.c_str();
+  } else if (lua_islightuserdata(L, 4)) {
+    src = lua_touserdata(L, 4);
+  }
+  if (src == nullptr) return 0;
+  lv_opa_t opa = (lv_opa_t) luaL_optinteger(L, 5, LV_OPA_COVER);
+
+  lvgl_call_void([=]() {
+    const void *resolved_src = normalized_path.empty() ? src : normalized_path.c_str();
+    lv_image_header_t header;
+    if (lv_image_decoder_get_info(resolved_src, &header) != LV_RESULT_OK) return;
+
+    lv_draw_image_dsc_t dsc;
+    lv_draw_image_dsc_init(&dsc);
+    dsc.src = resolved_src;
+    dsc.opa = opa;
+
+    lv_area_t area;
+    area.x1 = x;
+    area.y1 = y;
+    area.x2 = x + (int32_t) header.w - 1;
+    area.y2 = y + (int32_t) header.h - 1;
+
+    lv_layer_t layer;
+    lv_canvas_init_layer(canvas, &layer);
+    lv_draw_image(&layer, &dsc, &area);
+    lv_canvas_finish_layer(canvas, &layer);
+  });
+  return 0;
+}
+
+// lv.canvas_draw_triangle(canvas, x1, y1, x2, y2, x3, y3 [, color [, opa]])
+static int l_canvas_draw_triangle(lua_State *L) {
+  lv_obj_t *canvas = check_obj(L, 1);
+  if (canvas == nullptr) return 0;
+  int32_t px[3];
+  int32_t py[3];
+  for (int i = 0; i < 3; i++) {
+    px[i] = (int32_t) luaL_checkinteger(L, 2 + i * 2);
+    py[i] = (int32_t) luaL_checkinteger(L, 3 + i * 2);
+  }
+  uint32_t color = (uint32_t) luaL_optinteger(L, 8, 0xFFFFFF);
+  lv_opa_t opa = (lv_opa_t) luaL_optinteger(L, 9, LV_OPA_COVER);
+
+  lvgl_call_void([=]() {
+    lv_draw_triangle_dsc_t dsc;
+    lv_draw_triangle_dsc_init(&dsc);
+    for (int i = 0; i < 3; i++) {
+      dsc.p[i].x = px[i];
+      dsc.p[i].y = py[i];
+    }
+    dsc.color = lv_color_hex(color);
+    dsc.opa = opa;
+
+    lv_layer_t layer;
+    lv_canvas_init_layer(canvas, &layer);
+    lv_draw_triangle(&layer, &dsc);
+    lv_canvas_finish_layer(canvas, &layer);
+  });
+  return 0;
+}
 #endif  // LV_USE_CANVAS
 
 static void set_int_field(lua_State *L, const char *name, int value) {
@@ -2493,6 +2757,8 @@ void register_lvgl_api(lua_State *L, const std::string &script_path) {
   lua_setfield(L, -2, "anim_new");
   lua_pushcfunction(L, l_anim_del);
   lua_setfield(L, -2, "anim_del");
+  lua_pushcfunction(L, l_anim_set_path);
+  lua_setfield(L, -2, "anim_set_path");
 
   lua_pushcfunction(L, l_obj_add_event_cb);
   lua_setfield(L, -2, "obj_add_event_cb");
@@ -2561,6 +2827,16 @@ void register_lvgl_api(lua_State *L, const std::string &script_path) {
   lua_setfield(L, -2, "canvas_copy_from");
   lua_pushcfunction(L, l_canvas_draw_rect);
   lua_setfield(L, -2, "canvas_draw_rect");
+  lua_pushcfunction(L, l_canvas_draw_line);
+  lua_setfield(L, -2, "canvas_draw_line");
+  lua_pushcfunction(L, l_canvas_draw_arc);
+  lua_setfield(L, -2, "canvas_draw_arc");
+  lua_pushcfunction(L, l_canvas_draw_text);
+  lua_setfield(L, -2, "canvas_draw_text");
+  lua_pushcfunction(L, l_canvas_draw_image);
+  lua_setfield(L, -2, "canvas_draw_image");
+  lua_pushcfunction(L, l_canvas_draw_triangle);
+  lua_setfield(L, -2, "canvas_draw_triangle");
 #endif
   // align constants
   set_int_field(L, "ALIGN_CENTER", LV_ALIGN_CENTER);

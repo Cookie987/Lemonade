@@ -5157,18 +5157,6 @@ static int l_canvas_get_buf(lua_State *L) {
   return 1;
 }
 
-static int l_canvas_copy_buf(lua_State *L) {
-  lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
-  const lv_area_t * a1_canvas_area = (const lv_area_t *) lua_touserdata(L, 2);
-  lv_draw_buf_t * a2_src_buf = (lv_draw_buf_t *) lua_touserdata(L, 3);
-  const lv_area_t * a3_src_area = (const lv_area_t *) lua_touserdata(L, 4);
-  if (a0_obj == nullptr) {
-    return 0;
-  }
-  lvgl_call_void([=]() { lv_canvas_copy_buf(a0_obj, a1_canvas_area, a2_src_buf, a3_src_area); });
-  return 0;
-}
-
 static int l_canvas_fill_bg(lua_State *L) {
   lv_obj_t * a0_obj = (lv_obj_t *) check_obj(L, 1);
   lv_color_t a1_color = lv_color_hex((uint32_t) luaL_checkinteger(L, 2));
@@ -5799,16 +5787,6 @@ static int l_anim_set_early_apply(lua_State *L) {
   lv_anim_t * a0_a = (lv_anim_t *) lua_touserdata(L, 1);
   bool a1_en = (bool) lua_toboolean(L, 2);
   lvgl_call_void([=]() { lv_anim_set_early_apply(a0_a, a1_en); });
-  return 0;
-}
-
-static int l_anim_set_bezier3_param(lua_State *L) {
-  lv_anim_t * a0_a = (lv_anim_t *) lua_touserdata(L, 1);
-  int16_t a1_x1 = (int16_t) luaL_checkinteger(L, 2);
-  int16_t a2_y1 = (int16_t) luaL_checkinteger(L, 3);
-  int16_t a3_x2 = (int16_t) luaL_checkinteger(L, 4);
-  int16_t a4_y2 = (int16_t) luaL_checkinteger(L, 5);
-  lvgl_call_void([=]() { lv_anim_set_bezier3_param(a0_a, a1_x1, a2_y1, a3_x2, a4_y2); });
   return 0;
 }
 
@@ -7122,8 +7100,6 @@ static void register_lvgl_gen(lua_State *L) {
   lua_setfield(L, -2, "canvas_get_image");
   lua_pushcfunction(L, l_canvas_get_buf);
   lua_setfield(L, -2, "canvas_get_buf");
-  lua_pushcfunction(L, l_canvas_copy_buf);
-  lua_setfield(L, -2, "canvas_copy_buf");
   lua_pushcfunction(L, l_canvas_fill_bg);
   lua_setfield(L, -2, "canvas_fill_bg");
   lua_pushcfunction(L, l_canvas_buf_size);
@@ -7244,8 +7220,6 @@ static void register_lvgl_gen(lua_State *L) {
   lua_setfield(L, -2, "anim_set_reverse_delay");
   lua_pushcfunction(L, l_anim_set_early_apply);
   lua_setfield(L, -2, "anim_set_early_apply");
-  lua_pushcfunction(L, l_anim_set_bezier3_param);
-  lua_setfield(L, -2, "anim_set_bezier3_param");
   lua_pushcfunction(L, l_anim_start);
   lua_setfield(L, -2, "anim_start");
   lua_pushcfunction(L, l_anim_pause);

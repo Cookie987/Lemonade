@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "esphome/core/hal.h"
 #include "esphome/core/log.h"
 #include "esphome/core/preferences.h"
 #include "esphome/core/time.h"
@@ -992,6 +993,27 @@ static int rtos_build_date(lua_State *L) {
   return 1;
 }
 
+// rtos.millis() / rtos.micros()：自启动起的单调时间，64 位，不回绕。
+//
+// 为什么不用 os.time()/rtos.localTime()：那是挂钟，SNTP 同步或手动对时会跳变；
+// os.clock() 是 CPU 时间，任务睡眠/等消息时几乎不走。
+// 为什么不用 lv_tick_get()/xTaskGetTickCount()：前者把绑定绑死在 LVGL 上，后者受
+// FreeRTOS tick 粒度限制（默认 100 Hz → 10 ms）。esp_timer 是 1 µs 的硬件计数器。
+static int rtos_millis(lua_State *L) {
+  lua_pushinteger(L, (lua_Integer) esphome::millis_64());
+  return 1;
+}
+
+static int rtos_micros(lua_State *L) {
+#ifdef USE_ESP32
+  lua_pushinteger(L, (lua_Integer) esp_timer_get_time());
+#else
+  // host 模拟器没有微秒源，退化成毫秒 ×1000
+  lua_pushinteger(L, (lua_Integer) (esphome::millis_64() * 1000ULL));
+#endif
+  return 1;
+}
+
 // rtos.localTime([epoch]) -> table {year, month, day, hour, minute, second, weekday, yearday, isdst}, unix
 //
 // Lua 的 os.date 走 libc 的 localtime()，而 ESPHome 为了省 flash 去掉了 setenv("TZ")/tzset()，
@@ -1385,6 +1407,10 @@ static void register_rtos_api(lua_State *L) {
   lua_setfield(L, -2, "buildDate");
   lua_pushcfunction(L, rtos_local_time);
   lua_setfield(L, -2, "localTime");
+  lua_pushcfunction(L, rtos_millis);
+  lua_setfield(L, -2, "millis");
+  lua_pushcfunction(L, rtos_micros);
+  lua_setfield(L, -2, "micros");
   lua_pushcfunction(L, rtos_bsp);
   lua_setfield(L, -2, "bsp");
   lua_pushcfunction(L, rtos_version);

@@ -584,11 +584,11 @@ lv_canvas_get_draw_buf
 lv_canvas_get_px
 lv_canvas_get_image
 lv_canvas_get_buf
-lv_canvas_copy_buf
 lv_canvas_fill_bg
 lv_canvas_buf_size
+# lv_canvas_copy_buf 需要 lv_area_t*，Lua 侧用 lv.canvas_copy_from(dst, src, x, y) 代替
 # lv_canvas_init_layer / lv_canvas_finish_layer 需要 lv_layer_t*，Lua 侧用
-# lv.canvas_draw_rect(...)（C 侧内部 init/finish）代替
+# lv.canvas_draw_{rect,line,arc,text,image,triangle}（C 侧内部 init/finish）代替
 
 # spinbox
 lv_spinbox_create
@@ -649,9 +649,10 @@ lv_slider_bind_value
 # ---- 动画 ----
 # lv_anim_t 没有工厂函数，模板由 lua_lvgl.cpp 里的 lv.anim_new(obj, prop) 手写分配
 # （prop 是 "x"/"y"/"w"/"h"/"opa"/"bg_opa"/"text_opa"/"tx"/"ty"/"scale_x"/"scale_y"/
-# "rotation" 等，对应 exec_cb 的内置 setter）；删除用 lv.anim_del(obj[, prop])。
-# 下面这些都作用在 anim_new 的返回值上。不要往这里加带 *_cb_t 参数的函数：
-# 生成器会把函数指针当整数传，编得过、传非 0 就崩。
+# "rotation" 等，对应 exec_cb 的内置 setter）；删除用 lv.anim_del(obj[, prop])，
+# 曲线用 lv.anim_set_path(a, "linear"/"ease_in"/"ease_out"/"ease_in_out"/"overshoot"/
+# "bounce"/"step"/"bezier", [x1,y1,x2,y2])。下面这些都作用在 anim_new 的返回值上。
+# 不要往这里加带 *_cb_t 参数的函数：生成器会把函数指针当整数传，编得过、传非 0 就崩。
 lv_anim_init
 lv_anim_set_var
 lv_anim_set_values
@@ -662,7 +663,6 @@ lv_anim_set_repeat_delay
 lv_anim_set_reverse_duration
 lv_anim_set_reverse_delay
 lv_anim_set_early_apply
-lv_anim_set_bezier3_param
 lv_anim_start
 lv_anim_pause
 lv_anim_resume
