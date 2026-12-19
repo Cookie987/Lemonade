@@ -18,8 +18,8 @@
 | --- | --- |
 | `lemonade.h/.cpp` | `LemonadeOS` 组件：把 YAML 配置灌进各服务，主循环里驱动 `chat().tick()` |
 | `storage.h/.cpp` | 介质解析（SD / 内部）+ 路径、目录、原子写、追加写、跨介质复制 |
-| `log_store.h/.cpp` | 追加式 JSONL 消息日志：PSRAM ring + 追加落盘 + 超限压缩 |
-| `chat.h/.cpp` | 聊天数据层：联系人模型（内存 + 去抖落盘）、私聊/频道日志、旧数据迁移 |
+| `messages.h/.cpp` | 消息 ring：PSRAM 上的变长记录 + 追加落盘 + 超限压缩（以前叫 `log_store`/`JsonlLog`） |
+| `chat.h/.cpp` | 聊天数据层：联系人模型（内存 + 去抖落盘）、频道/私聊两份 ring、旧数据迁移 |
 | `media.h/.cpp` | 运行时图片：全屏背景 JPEG、应用图标 PNG，统一 PSRAM 缓存预算 |
 | `home.h/.cpp` | 主屏幕模型：扫描 `/sdcard/opt`、图标表、网格坐标、布局持久化 |
 
@@ -90,13 +90,22 @@ buffer（在 PSRAM 里）完全动不了，所以表现为整屏卡顿。SD 卡�
 
 内部 SRAM 是紧资源，这个组件对它的占用被刻意压到很小：
 
-- **消息 ring 全在 PSRAM**：`heap_caps_malloc(..., MALLOC_CAP_SPIRAM)`，每会话按上限
-  **一次性预留**（200 条 × 253 字节 = 50KB，不做 vector 翻倍扩容，省下 14KB）。
-  PSRAM 不够时自动降上限（每档 3/4），绝不悄悄落在内部 RAM 上。
-- **关掉会话就释放**（`close_private()` → `release()`），不是常驻 100KB。
-- **日志读写全流式**：追加逐行 `fwrite`、载入逐行 `fgetc`，不再临时拼几十 KB 的
+- **消息 ring 全在 PSRAM，且正文变长**：`heap_caps_malloc(..., MALLOC_CAP_SPIRAM)`，
+  正文多长就占多少，不再按 200 条 × 定长上限一次性预留（以前是 200 × 253 字节 = 50KB）。
+  每份 ring 另有一份字节预算，超了从最旧的丢：
+
+  | | 正文上限 | 内存预算 | 条数上限 |
+  | --- | --- | --- | --- |
+  | 频道 `chat/pub.jsonl` | 199 字节 | 64KB | 200 |
+  | 私聊 `chat/priv/*.jsonl` | 3KB | 192KB | 200 |
+
+  预算含记录结构体本身，所以私聊在「全是 3KB 长消息」时约 60 条，在「全是短消息」时
+  200 条照样全留。至少留 1 条：单条正文比整份预算还大时也不会被丢。
+- **关掉会话就释放**（`close_private()` → `release()`），不是常驻。
+- **读写全流式**：追加逐行 `fwrite`、载入逐行 `fgetc`，不再临时拼几十 KB 的
   `std::string`（早期版本正是这个把内部堆打成碎片，看起来像"永久少了 30KB"）。
-  载入只读文件尾部 96KB，行缓冲固定 512 字节（栈）。
+  载入只读文件尾部 `预算 + 32KB`，行缓冲在 PSRAM（按正文上限 ×6 的转义最坏情况给）。
+  行缓冲、行 JSON、载入的每一条记录都用 PSRAM 分配器，不碰内部堆。
 - **桌面模型只存最小集**：`HomeApp` 只有 id/title/坐标；图标路径、init/main 路径、
   页面 id 都按需拼（派生出 `ScannedApp`），不再和 YAML 侧的数组重复存 8 份字符串。
 - **所有 JSON 文档走 PSRAM 分配器**（`psram_json.h`）：联系人、桌面布局、每条消息的
@@ -107,7 +116,7 @@ buffer（在 PSRAM 里）完全动不了，所以表现为整屏卡顿。SD 卡�
 
 ## 排查
 
-- 日志 TAG：`lemonade` / `lemonade.storage` / `lemonade.chat` / `lemonade.log` /
+- 日志 TAG：`lemonade` / `lemonade.storage` / `lemonade.chat` / `lemonade.messages` /
   `lemonade.media` / `lemonade.home`。
 - 聊天数据看起来"没写进去"：先看 `lemonade.chat: 聊天存储就绪，根目录 …` 那行确认落点，
   再确认 1.5 秒去抖是否已经过去。

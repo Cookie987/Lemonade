@@ -7,7 +7,7 @@
 //
 // 现在：
 //   * contacts 常驻内存，改动只打脏标记，1.5 秒去抖后落盘一次；
-//   * 消息走 JsonlLog（追加写 + PSRAM ring），收消息只有 O(1) 内存操作；
+//   * 消息走 MessageRing（追加写 + PSRAM ring），收消息只有 O(1) 内存操作；
 //   * 落盘在 tick() 里做，由主循环驱动，不阻塞收消息的路径。
 //
 // 线程约定：append_* / 联系人读写可在任意任务里调用（内部加锁）；setup/open/clear
@@ -19,7 +19,7 @@
 #include <string>
 #include <vector>
 
-#include "log_store.h"
+#include "messages.h"
 #include "storage.h"
 
 namespace lemonade {
@@ -59,10 +59,12 @@ class ChatStore {
   void rebind_storage(bool migrate);
 
   // —— 消息 ——
+  // 频道与私聊各一份 ring：频道正文上限 199 字节 / 预算 64KB，
+  // 私聊正文上限 3KB / 预算 192KB（见 messages.h 顶部的内存口径）。
   void open_private(const std::string &contact);
   void close_private();
-  const JsonlLog &public_log() const { return this->public_log_; }
-  const JsonlLog &private_log() const { return this->private_log_; }
+  const MessageRing &channel_messages() const { return this->channel_messages_; }
+  const MessageRing &private_messages() const { return this->private_messages_; }
   const std::string &current_contact() const { return this->current_contact_; }
 
   void append_private(const std::string &contact, const std::string &from, const std::string &content,
@@ -111,8 +113,8 @@ class ChatStore {
   bool ready_{false};
   std::string current_contact_;
   std::vector<Contact> contacts_;
-  JsonlLog public_log_;
-  JsonlLog private_log_;
+  MessageRing channel_messages_;  // 频道：正文 199 字节 / 预算 64KB
+  MessageRing private_messages_;  // 私聊：正文 3KB / 预算 192KB
   bool contacts_dirty_{false};
   uint32_t contacts_dirty_at_{0};
 };

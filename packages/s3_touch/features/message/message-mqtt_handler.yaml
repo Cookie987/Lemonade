@@ -4,7 +4,9 @@ script:
       - lambda: |
           std::string mac = id(text_sensor_mac_address).state;
           id(mqtt_client).subscribe("chat/" + mac + "/#", [=](const std::string &topic, const std::string &payload) {
-              ESP_LOGI("CookieIoT", "Received from topic %s: %s", topic.c_str(), payload.c_str());
+              // 只打前 160 字节：私聊正文现在能到 3KB，整包打进日志会把日志通道堵住
+              ESP_LOGI("CookieIoT", "Received from topic %s: %.160s", topic.c_str(),
+                       lemonade::text_preview(payload, 160).c_str());
               // 提取mac后的内容
               std::string response_suffix = "";
               size_t pos = topic.find(mac + "/");

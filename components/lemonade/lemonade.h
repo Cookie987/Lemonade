@@ -4,7 +4,7 @@
 //
 // 这个组件不做 UI，它是"固件里那些跟界面无关的东西"的落脚点：
 //   * storage —— 写内部 flash 还是写 SD 卡，以及据此拼路径、原子写、追加写
-//   * log_store / chat —— 聊天消息的 RAM ring + 追加式落盘、联系人模型
+//   * messages / chat —— 聊天消息的 RAM ring + 追加式落盘、联系人模型
 //   * media —— 运行时图片（全屏背景 JPEG、应用图标 PNG）解码与缓存
 //   * home —— 主屏幕模型（应用扫描、图标表、网格坐标、布局持久化）
 //
@@ -19,8 +19,8 @@
 
 #include "chat.h"
 #include "home.h"
-#include "log_store.h"
 #include "media.h"
+#include "messages.h"
 #include "storage.h"
 
 #include <cstdint>

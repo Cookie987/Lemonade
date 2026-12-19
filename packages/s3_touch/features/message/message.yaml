@@ -595,7 +595,9 @@ script:
           if (sender.empty()) {
             sender = "未识别";
           }
-          std::string updated_text = std::string(" //") + sender + std::string(": ") + content;
+          // 引用只带开头一段：单条正文现在能到 3KB，整段塞进输入框就没法接着写了
+          std::string updated_text = std::string(" //") + sender + std::string(": ") +
+                                     lemonade::text_preview(content, 200);
           if (!existing.empty()) {
             updated_text += std::string("\n") + existing;
           }
@@ -653,7 +655,8 @@ script:
           // 只改内存模型；落盘由聊天组件去抖完成
           lemonade::chat().update_contact(name, [&](lemonade::Contact &entry) {
             if (count_unread && entry.unread < 255) entry.unread++;
-            entry.last_message = content;
+            // 预览只留开头一段：私聊正文现在能到 3KB，整段存进联系人表会写爆 contacts.json
+            entry.last_message = lemonade::text_preview(content);
             entry.last_time = time;
             entry.last_from = name;
           }, true);
@@ -1421,9 +1424,9 @@ script:
 
           // 数据来自聊天组件的 RAM ring：不再读整份 JSON，也不再有回写
           lemonade::chat().open_private(contact);
-          const lemonade::JsonlLog &log = lemonade::chat().private_log();
+          const lemonade::MessageRing &ring = lemonade::chat().private_messages();
 
-          id(chat_private_total_messages) = log.size();
+          id(chat_private_total_messages) = ring.size();
           if (id(chat_private_render_limit) == 0) id(chat_private_render_limit) = 25;
           if (id(chat_private_render_limit) > id(chat_private_total_messages)) {
             id(chat_private_render_limit) = id(chat_private_total_messages);
@@ -1445,7 +1448,7 @@ script:
           std::string today_str = now.strftime("%Y-%m-%d");
           std::string current_year = now.strftime("%Y");
 
-          const size_t total = log.size();
+          const size_t total = ring.size();
           if (total == 0) {
             lv_obj_t * empty = lv_label_create(list);
             lv_obj_set_width(empty, lv_pct(100));
@@ -1490,12 +1493,12 @@ script:
           size_t start_index = end_index > render_limit ? end_index - render_limit : 0;
           lv_obj_t * last_row = nullptr;
           for (size_t index = start_index; index < end_index; index++) {
-            const lemonade::ChatRecord *rec = log.at(index);
-            if (rec == nullptr) break;
+            lemonade::ChatRecord rec;
+            if (!ring.get(index, &rec)) break;
 
-            std::string time_s = rec->time;
-            std::string from_s = rec->from;
-            std::string content_s = rec->content;
+            std::string time_s = rec.time;
+            std::string from_s = rec.from;
+            std::string content_s = lemonade::to_std_string(rec.content);
             if (content_s.empty() && from_s.empty()) continue;
 
             std::string msg_date = time_s.size() >= 10 ? time_s.substr(0, 10) : "";
@@ -1656,9 +1659,9 @@ script:
           if (list == nullptr) return;
 
           // 数据来自聊天组件的 RAM ring（开机载入一次，之后只追加）
-          const lemonade::JsonlLog &log = lemonade::chat().public_log();
+          const lemonade::MessageRing &ring = lemonade::chat().channel_messages();
 
-          id(chat_public_total_messages) = log.size();
+          id(chat_public_total_messages) = ring.size();
           if (id(chat_public_render_limit) == 0) id(chat_public_render_limit) = 25;
           if (id(chat_public_render_limit) > id(chat_public_total_messages)) {
             id(chat_public_render_limit) = id(chat_public_total_messages);
@@ -1680,7 +1683,7 @@ script:
           std::string today_str = now.strftime("%Y-%m-%d");
           std::string current_year = now.strftime("%Y");
 
-          const size_t total = log.size();
+          const size_t total = ring.size();
           if (total == 0) {
             lv_obj_t * empty = lv_label_create(list);
             lv_obj_set_width(empty, lv_pct(100));
@@ -1723,12 +1726,12 @@ script:
           size_t start_index = end_index > render_limit ? end_index - render_limit : 0;
           lv_obj_t * last_row = nullptr;
           for (size_t index = start_index; index < end_index; index++) {
-            const lemonade::ChatRecord *rec = log.at(index);
-            if (rec == nullptr) break;
+            lemonade::ChatRecord rec;
+            if (!ring.get(index, &rec)) break;
 
-            std::string time_s = rec->time;
-            std::string from_s = rec->from;
-            std::string content_s = rec->content;
+            std::string time_s = rec.time;
+            std::string from_s = rec.from;
+            std::string content_s = lemonade::to_std_string(rec.content);
             if (time_s.empty() && from_s.empty() && content_s.empty()) continue;
 
             std::string msg_date = time_s.size() >= 10 ? time_s.substr(0, 10) : "";

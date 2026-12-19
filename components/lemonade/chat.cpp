@@ -84,16 +84,16 @@ void ChatStore::setup() {
   // 2) 旧版本数据迁移（内部存储根上的散装 JSON）
   this->migrate_legacy_();
 
-  // 3) 联系人 + 频道日志
+  // 3) 联系人 + 频道/私聊两份消息 ring（各自一套正文上限与内存预算，见 messages.h）
   this->load_contacts();
-  this->public_log_.configure(kPublicRel, kMaxMessages);
-  this->public_log_.load();
-  this->private_log_.configure("chat/priv/.none", kMaxMessages);
+  this->channel_messages_.configure(kPublicRel, kMaxMessages, CHAT_CHANNEL_BUDGET, CHAT_CHANNEL_CONTENT_MAX);
+  this->channel_messages_.load();
+  this->private_messages_.configure("chat/priv/.none", kMaxMessages, CHAT_PRIVATE_BUDGET, CHAT_PRIVATE_CONTENT_MAX);
 
   this->ready_ = true;
   ESP_LOGI(TAG, "聊天存储就绪，根目录 %s，联系人 %u 个，频道消息 %u 条",
            storage().root().c_str(), (unsigned) this->contacts_.size(),
-           (unsigned) this->public_log_.size());
+           (unsigned) this->channel_messages_.size());
 }
 
 void ChatStore::rebind_storage(bool migrate) {
@@ -110,18 +110,18 @@ void ChatStore::rebind_storage(bool migrate) {
       }
     }
     // 内存里的数据以 RAM 为准：换路径后整份重写一次，不重新读盘（否则会丢刚收到的消息）
-    this->public_log_.set_rel(kPublicRel);
-    this->public_log_.invalidate();
+    this->channel_messages_.set_rel(kPublicRel);
+    this->channel_messages_.invalidate();
     {
       std::lock_guard<std::mutex> lock(this->mutex_);
       if (!this->current_contact_.empty()) {
-        if (this->private_log_.dirty()) {
+        if (this->private_messages_.dirty()) {
           // 到这里还没落盘的记录属于"旧介质"。YAML 侧应该在切换前先 flush_now()，
           // 这里只是兜底提示：真走到这里，这几条会跟着 RAM 快照一起被当成长度基准。
           ESP_LOGW(TAG, "切换介质时仍有未落盘的记录");
         }
-        this->private_log_.set_rel(private_rel(this->current_contact_));
-        this->private_log_.invalidate();
+        this->private_messages_.set_rel(private_rel(this->current_contact_));
+        this->private_messages_.invalidate();
       }
     }
     this->save_contacts();
@@ -133,12 +133,12 @@ void ChatStore::rebind_storage(bool migrate) {
       std::lock_guard<std::mutex> lock(this->mutex_);
       current = this->current_contact_;
     }
-    this->public_log_.set_rel(kPublicRel);
-    this->public_log_.mark_flushed();
+    this->channel_messages_.set_rel(kPublicRel);
+    this->channel_messages_.mark_flushed();
     if (!current.empty()) {
       std::lock_guard<std::mutex> lock(this->mutex_);
-      this->private_log_.set_rel(private_rel(current));
-      this->private_log_.mark_flushed();
+      this->private_messages_.set_rel(private_rel(current));
+      this->private_messages_.mark_flushed();
     }
     this->mark_contacts_dirty();
   }
@@ -186,13 +186,14 @@ void ChatStore::import_legacy_history_(const std::string &abs_path, const std::s
   JsonArray arr = doc["messages"].as<JsonArray>();
   if (arr.isNull()) return;
 
-  std::string out;
+  MessageText out;
   out.reserve(arr.size() * 300);
+  MessageText line;
   for (JsonObject item : arr) {
     ChatRecord rec{};
-    rec.set(item["time"] | "", item["from"] | "", item["content"] | "");
-    std::string line;
-    JsonlLog::format_line(rec, &line);
+    // 旧数据正文本来就 ≤199 字节，按私聊上限导入，保证一条都不丢
+    rec.set(item["time"] | "", item["from"] | "", item["content"] | "", CHAT_PRIVATE_CONTENT_MAX);
+    MessageRing::format_line(rec, &line);
     out.append(line);
   }
   storage().write_atomic(rel_target, out.data(), out.size());
@@ -245,7 +246,10 @@ bool ChatStore::write_contacts_locked_() {
     JsonObject item = root[contact.name.c_str()].to<JsonObject>();
     item["favorite"] = contact.favorite;
     item["unread"] = contact.unread;
-    if (!contact.last_message.empty()) item["last_message"] = contact.last_message.c_str();
+    // 预览只要开头一小段：私聊正文现在能到 3KB，原样塞进 contacts.json 的话
+    // 100 个联系人就是几百 KB 的文件，每 5 秒还可能整份重写一次
+    const std::string preview = text_preview(contact.last_message);
+    if (!preview.empty()) item["last_message"] = preview.c_str();
     if (!contact.last_time.empty()) item["last_time"] = contact.last_time.c_str();
     if (!contact.last_from.empty()) item["last_from"] = contact.last_from.c_str();
   }
@@ -271,8 +275,8 @@ void ChatStore::mark_contacts_dirty() {
 void ChatStore::tick() {
   if (!this->ready_) return;
 
-  this->public_log_.flush_if_due(kFlushDelayMs);
-  this->private_log_.flush_if_due(kFlushDelayMs);
+  this->channel_messages_.flush_if_due(kFlushDelayMs);
+  this->private_messages_.flush_if_due(kFlushDelayMs);
 
   bool due = false;
   {
@@ -294,16 +298,16 @@ void ChatStore::open_private(const std::string &contact) {
   // 否则会出现：flush() 之后、bind()/load() 之前到达的消息被 append 进马上要被
   // load() 清空的 ring —— 那条消息既不在磁盘也不在内存，退出再进就消失了。
   std::lock_guard<std::mutex> lock(this->mutex_);
-  if (this->current_contact_ == contact && this->private_log_.rel() == want_rel) return;
+  if (this->current_contact_ == contact && this->private_messages_.rel() == want_rel) return;
 
   // 旧会话先干净落盘；append 也在这把锁下，所以循环期间不会有新记录插进来
-  for (int i = 0; i < 3 && this->private_log_.dirty(); i++) {
-    if (!this->private_log_.flush()) break;
+  for (int i = 0; i < 3 && this->private_messages_.dirty(); i++) {
+    if (!this->private_messages_.flush()) break;
   }
 
   // 先宣告"没有当前会话"，再把 ring 绑到新文件（load() 会清空 ring）
   this->current_contact_.clear();
-  this->private_log_.bind(want_rel);
+  this->private_messages_.bind(want_rel);
   this->current_contact_ = contact;
 }
 
@@ -312,15 +316,15 @@ void ChatStore::close_private() {
   // 恰好在这几十毫秒里到达的一条消息会被 release() 的 swap 直接抹掉（且从未写盘）。
   std::lock_guard<std::mutex> lock(this->mutex_);
 
-  bool clean = !this->private_log_.dirty();
+  bool clean = !this->private_messages_.dirty();
   for (int i = 0; i < 3 && !clean; i++) {
-    clean = this->private_log_.flush();
+    clean = this->private_messages_.flush();
   }
-  clean = clean && !this->private_log_.dirty();
+  clean = clean && !this->private_messages_.dirty();
 
   this->current_contact_.clear();
   if (clean) {
-    this->private_log_.release();
+    this->private_messages_.release();
   } else {
     ESP_LOGW(TAG, "关闭会话时落盘不干净，先在 RAM 里留着");
   }
@@ -328,10 +332,10 @@ void ChatStore::close_private() {
 
 void ChatStore::flush_now() {
   std::lock_guard<std::mutex> lock(this->mutex_);
-  for (int i = 0; i < 3 && this->private_log_.dirty(); i++) {
-    if (!this->private_log_.flush()) break;
+  for (int i = 0; i < 3 && this->private_messages_.dirty(); i++) {
+    if (!this->private_messages_.flush()) break;
   }
-  this->public_log_.flush();
+  this->channel_messages_.flush();
   if (this->contacts_dirty_) {
     this->contacts_dirty_ = false;
     this->write_contacts_locked_();
@@ -342,7 +346,7 @@ void ChatStore::append_private(const std::string &contact, const std::string &fr
                                const std::string &content, const std::string &time) {
   if (contact.empty()) return;
   ChatRecord rec{};
-  rec.set(time, from, content);
+  rec.set(time, from, content, this->private_messages_.max_content());
 
   // 判定"是不是当前会话"和真正 append 必须在同一临界区：
   // 否则判定之后、append 之前若发生会话切换（open/close），这条记录会落进
@@ -350,15 +354,15 @@ void ChatStore::append_private(const std::string &contact, const std::string &fr
   {
     std::lock_guard<std::mutex> lock(this->mutex_);
     if (this->current_contact_ == contact) {
-      this->private_log_.append(rec);
+      this->private_messages_.append(rec);
       return;
     }
   }
 
   // 不是当前打开的会话：直接追加一行就行，不需要把它整份读进内存。
   const std::string rel = private_rel(contact);
-  std::string line;
-  JsonlLog::format_line(rec, &line);
+  MessageText line;
+  MessageRing::format_line(rec, &line);
   if (!storage().append_line(rel, line.data(), line.size())) {
     // 重试一次（SD 卡偶发忙），还失败就只能记日志了
     if (!storage().append_line(rel, line.data(), line.size())) {
@@ -370,14 +374,14 @@ void ChatStore::append_private(const std::string &contact, const std::string &fr
 void ChatStore::append_public(const std::string &from, const std::string &content,
                               const std::string &time) {
   ChatRecord rec{};
-  rec.set(time, from, content);
-  this->public_log_.append(rec);
+  rec.set(time, from, content, this->channel_messages_.max_content());
+  this->channel_messages_.append(rec);
 }
 
-void ChatStore::clear_public() { this->public_log_.clear(); }
+void ChatStore::clear_public() { this->channel_messages_.clear(); }
 
 void ChatStore::clear_private() {
-  this->private_log_.clear();
+  this->private_messages_.clear();
   for (const auto &name : storage().list(kPrivDirRel, "", ".jsonl")) {
     storage().remove(std::string(kPrivDirRel) + "/" + name);
   }

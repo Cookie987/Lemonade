@@ -3,7 +3,7 @@
 跟界面无关的固件底座都放在这里，业务用 YAML lambda 直接调 ``lemonade::xxx()``：
 
 * ``storage`` —— 内部 flash / SD 卡二选一，以及路径解析、原子写、追加写；
-* ``log_store`` / ``chat`` —— 聊天消息的 PSRAM ring + 追加式落盘、联系人模型；
+* ``messages`` / ``chat`` —— 聊天消息的 PSRAM ring + 追加式落盘、联系人模型；
 * ``media`` —— 运行时图片解码（全屏背景 JPEG、应用图标 PNG）与缓存预算；
 * ``home`` —— 主屏幕模型（应用扫描、图标表、网格坐标、布局持久化）。
 
