@@ -9,6 +9,10 @@
 #include <esp_pm.h>
 #endif
 
+#if defined(USE_ESP32_VARIANT_ESP32S3)
+#include "tinyusb_msc.h"
+#endif
+
 namespace esphome::usb_msc {
 
 /// Turns the Type-C port into a USB card reader and back, at runtime.
@@ -60,6 +64,8 @@ class UsbMscSwitch : public switch_::Switch, public Component {
   lua_runtime::LuaRuntime *lua_runtime_{nullptr};
   /// Card handle handed out by sd_mmc_card::prepare_raw_card() while active.
   sdmmc_card_t *raw_card_{nullptr};
+  /// esp_tinyusb 3.x storage handle while the card reader is active.
+  tinyusb_msc_storage_handle_t msc_storage_{nullptr};
   bool active_{false};
   bool allow_light_sleep_{false};
   bool pm_locks_held_{false};

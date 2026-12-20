@@ -12,7 +12,7 @@
 #include "esphome/components/usb_host/usb_host.h"
 #include "tinyusb.h"
 #include "tusb.h"
-#include "tusb_msc_storage.h"
+#include "tinyusb_msc.h"
 #endif
 
 namespace esphome::usb_msc {
@@ -158,11 +158,34 @@ bool UsbMscSwitch::enter_msc_() {
   // 从这里开始卡不在固件这边了：闸门保持关闭，Lua 侧的文件系统调用会直接失败，而不是
   // 撞到已经不在 VFS 里的 /sdcard。
 
-  // 5. Register the card as the MSC backend, then install the device stack.
-  tinyusb_msc_sdmmc_config_t storage_config{card, nullptr, nullptr, {false, 4, 16 * 1024}};
-  esp_err_t err = tinyusb_msc_storage_init_sdmmc(&storage_config);
+  // 5. esp_tinyusb 3.x: MSC 是 driver + storage 两层。先装驱动，再把卡片注册成
+  //    存储后端（所有权直接交给 USB host，不在固件侧挂 FATFS），最后装设备栈。
+  tinyusb_msc_driver_config_t msc_driver_config{};
+  // esp_tinyusb mounts the card on its own when the PC ejects the volume
+  // (tud_umount_cb). Keep that away from /sdcard and /data: this path is never
+  // used by the firmware.
+  msc_driver_config.user_flags.auto_mount_off = 1;
+  esp_err_t err = tinyusb_msc_install_driver(&msc_driver_config);
   if (err != ESP_OK) {
-    ESP_LOGE(TAG, "tinyusb_msc_storage_init_sdmmc failed: %s", esp_err_to_name(err));
+    ESP_LOGE(TAG, "tinyusb_msc_install_driver failed: %s", esp_err_to_name(err));
+    this->sd_card_->release_raw_card(card);
+    if (this->lua_runtime_ != nullptr) this->lua_runtime_->storage_open();
+    this->restore_host_();
+    return false;
+  }
+
+  esp_vfs_fat_mount_config_t fat_config{};
+  fat_config.format_if_mount_failed = false;
+  fat_config.max_files = 4;
+  fat_config.allocation_unit_size = 16 * 1024;
+  tinyusb_msc_storage_config_t storage_config{};
+  storage_config.medium.card = card;
+  storage_config.fat_fs.config = fat_config;
+  storage_config.mount_point = TINYUSB_MSC_STORAGE_MOUNT_USB;
+  err = tinyusb_msc_new_storage_sdmmc(&storage_config, &this->msc_storage_);
+  if (err != ESP_OK) {
+    ESP_LOGE(TAG, "tinyusb_msc_new_storage_sdmmc failed: %s", esp_err_to_name(err));
+    tinyusb_msc_uninstall_driver();
     this->sd_card_->release_raw_card(card);
     if (this->lua_runtime_ != nullptr) this->lua_runtime_->storage_open();
     this->restore_host_();
@@ -174,14 +197,18 @@ bool UsbMscSwitch::enter_msc_() {
   get_mac_address_into_buffer(mac);
   snprintf(SERIAL_NUMBER, sizeof(SERIAL_NUMBER), "%s", mac);
   tinyusb_config_t tusb_config{};
-  tusb_config.device_descriptor = &DEVICE_DESCRIPTOR;
-  tusb_config.string_descriptor = STRING_DESCRIPTORS;
-  tusb_config.string_descriptor_count = STRING_DESCRIPTOR_COUNT;
-  tusb_config.external_phy = false;
+  // 内部全速 PHY：phy 配置保持零值（skip_setup=false / self_powered=false），
+  // 等价旧 API 的 external_phy=false；PM 锁仍由本组件自己管理（pm_lock_enable=false）。
+  tusb_config.port = TINYUSB_PORT_FULL_SPEED_0;
+  tusb_config.descriptor.device = &DEVICE_DESCRIPTOR;
+  tusb_config.descriptor.string = STRING_DESCRIPTORS;
+  tusb_config.descriptor.string_count = STRING_DESCRIPTOR_COUNT;
   err = tinyusb_driver_install(&tusb_config);
   if (err != ESP_OK) {
     ESP_LOGE(TAG, "tinyusb_driver_install failed: %s", esp_err_to_name(err));
-    tinyusb_msc_storage_deinit();
+    tinyusb_msc_delete_storage(this->msc_storage_);
+    this->msc_storage_ = nullptr;
+    tinyusb_msc_uninstall_driver();
     this->sd_card_->release_raw_card(card);
     if (this->lua_runtime_ != nullptr) this->lua_runtime_->storage_open();
     this->restore_host_();
@@ -197,13 +224,19 @@ bool UsbMscSwitch::enter_msc_() {
 }
 
 void UsbMscSwitch::exit_msc_() {
-  // esp_tinyusb mounts the card itself when the PC ejects the volume (tud_umount_cb).
-  // Drop that mount before pulling the bus out from under it.
-  tinyusb_msc_storage_unmount();
+  // auto_mount_off (set on enter) keeps esp_tinyusb from re-mounting the card to
+  // the firmware when the PC ejects, so there is no explicit unmount step here.
   esp_err_t err = tinyusb_driver_uninstall();
   if (err != ESP_OK)
     ESP_LOGW(TAG, "tinyusb_driver_uninstall failed: %s", esp_err_to_name(err));
-  tinyusb_msc_storage_deinit();
+  if (this->msc_storage_ != nullptr) {
+    if (tinyusb_msc_delete_storage(this->msc_storage_) != ESP_OK)
+      ESP_LOGW(TAG, "tinyusb_msc_delete_storage failed");
+    this->msc_storage_ = nullptr;
+  }
+  err = tinyusb_msc_uninstall_driver();
+  if (err != ESP_OK)
+    ESP_LOGW(TAG, "tinyusb_msc_uninstall_driver failed: %s", esp_err_to_name(err));
 
   this->release_pm_locks_();
 

@@ -55,10 +55,10 @@ async def to_code(config):
     if CONF_LUA_RUNTIME in config:
         cg.add(var.set_lua_runtime(await cg.get_variable(config[CONF_LUA_RUNTIME])))
 
-    # esp_tinyusb 1.x: tinyusb_msc_storage_init_sdmmc() takes an already initialised
+    # esp_tinyusb 3.x: tinyusb_msc_new_storage_sdmmc() takes an already initialised
     # sdmmc_card_t, which is exactly what sd_mmc_card hands over - no second SDMMC
     # host init and no FATFS layer underneath the PC's writes.
-    add_idf_component(name="espressif/esp_tinyusb", ref="1.7.6~1")
+    add_idf_component(name="espressif/esp_tinyusb", ref="^3.0.1")
     add_idf_sdkconfig_option("CONFIG_TINYUSB_MSC_ENABLED", True)
     # esp_tinyusb mounts the card on its own when the PC ejects the volume
     # (tud_umount_cb). Keep that away from /sdcard and /data: this path is never

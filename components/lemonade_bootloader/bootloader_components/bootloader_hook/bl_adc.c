@@ -4,7 +4,6 @@
 #include "hal/adc_ll.h"
 #include "hal/adc_types.h"
 #include "soc/adc_channel.h"
-#include "soc/adc_periph.h"
 #include "soc/apb_saradc_reg.h"
 #include "soc/sens_reg.h"
 #include "soc/system_reg.h"
@@ -127,8 +126,8 @@ uint32_t bootloader_adc_read_raw(void)
 {
     uint32_t raw_val = 0;
 
-    // 软件触发一次转换
-    adc_oneshot_ll_start(ADC_UNIT_1);
+    // 软件触发一次转换（IDF 6.x 起签名变为 (adc_unit_t, bool en)）
+    adc_oneshot_ll_start(ADC_UNIT_1, true);
 
     // 等待本次转换完成（冷启动首帧必须等 DONE 标志，
     // 转换未完成时直接读结果寄存器会读到 0）。
