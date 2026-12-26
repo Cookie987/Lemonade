@@ -1,5 +1,5 @@
 # LemonadeOS 服务层组件（存储介质、聊天数据、运行时图片、桌面模型）。
-# 实现与边界说明见 components/lemonade/lemonade.h。
+
 lemonade:
   storage:
     # 有卡就把数据写到 SD 卡：flash 写会关 cache，连带把 LVGL 的 PSRAM 绘制一起冻住
@@ -24,9 +24,6 @@ esphome:
   name: "${lemonade_device_name}"
   friendly_name: ${lemonade_device_friendly_name}
   build_flags:
-  # 在调试时按需打开（会占 RAM 并显示性能浮层）
-  #   - -DLV_USE_SYSMON=1
-  #   - -DLV_USE_PERF_MONITOR=1
   platformio_options:
     upload_speed: 1152000
     # JPEGDEC 的 library.properties 里有 depends=bb_spi_lcd，
@@ -180,6 +177,8 @@ esphome:
             id(lua).run_file_async("/sdcard/init.lua");
         - lambda: |
             lv_label_set_text(id(loading_label), "Done!");
+            lv_sysmon_hide_performance(NULL);
+            lv_sysmon_performance_pause(NULL);
         - lambda: lv_timer_handler();
         - delay: 150ms
         - lvgl.widget.hide: boot_screen

@@ -16,7 +16,7 @@ from esphome.const import CONF_ID
 
 CODEOWNERS = ["@Cookie987"]
 DEPENDENCIES = ["esp32"]
-AUTO_LOAD = ["json"]
+AUTO_LOAD = ["json", "lvgl_s3_blend"]
 
 CONF_STORAGE = "storage"
 CONF_MEDIA = "media"
