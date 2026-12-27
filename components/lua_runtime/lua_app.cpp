@@ -18,10 +18,13 @@ void register_app_api(lua_State *, const std::string &) {}
 #else
 
 #include <cstdint>
+#include <cstdio>
+#include <strings.h>
 
 #include "esp_vfs_fat.h"
 
 #include "lua.hpp"
+#include "lua_runtime.h"
 
 namespace esphome {
 namespace lua_runtime {
@@ -89,11 +92,10 @@ bool mkdir_p(const std::string &path) {
   return true;
 }
 
-std::string normalize_relative_path(const std::string &path) {
-  if (path.empty()) return "";
-
-  std::string normalized = path;
+std::string normalize_relative_path(std::string normalized) {
   for (auto &ch : normalized) {
+    // FatFs 把控制字符（包括 Lua 字符串中的 NUL）视为路径结束符。
+    if (static_cast<unsigned char>(ch) < ' ' || ch == ':') return "";
     if (ch == '\\') ch = '/';
   }
   if (!normalized.empty() && normalized.front() == '/') return "";
@@ -108,6 +110,8 @@ std::string normalize_relative_path(const std::string &path) {
 
     if (segment.empty() || segment == ".") continue;
     if (segment == "..") return "";
+    // FatFs 会裁掉末尾的点和空格，拒绝会指向其他名字的路径段。
+    if (segment.back() == '.' || segment.back() == ' ') return "";
     if (!result.empty()) result.push_back('/');
     result += segment;
   }
@@ -207,6 +211,42 @@ int l_app_mkdir(lua_State *L) {
   return 1;
 }
 
+// 只解析私有目录的子路径，不创建目录，也不接受脚本可修改的 APP_DATA_DIR 全局值。
+std::string app_data_target(lua_State *L, int index, const std::string &data_dir) {
+  if (data_dir.empty() || lua_type(L, index) != LUA_TSTRING) return "";
+  size_t len = 0;
+  const char *raw = lua_tolstring(L, index, &len);
+  if (len > FILENAME_MAX) return "";
+  std::string relative = normalize_relative_path(std::string(raw, len));
+  if (relative.empty()) return "";
+
+  // ESP-IDF 的 FAT VFS 用定长缓冲区拼接盘符，避免过长路径被截断后误操作。
+  if (data_dir.size() + 1 + relative.size() > strlen(SDCARD_MOUNT_POINT) + FILENAME_MAX) return "";
+  return data_dir + "/" + relative;
+}
+
+int l_app_remove(lua_State *L) {
+  StorageGuard storage;
+  if (!storage.ok()) return luaL_error(L, "%s", LUA_STORAGE_UNAVAILABLE_ERROR);
+  const std::string path = app_data_target(L, 1, get_app_data_dir(L));
+  lua_pushboolean(L, !path.empty() && std::remove(path.c_str()) == 0);
+  return 1;
+}
+
+int l_app_rename(lua_State *L) {
+  StorageGuard storage;
+  if (!storage.ok()) return luaL_error(L, "%s", LUA_STORAGE_UNAVAILABLE_ERROR);
+  const std::string data_dir = get_app_data_dir(L);
+  const std::string old_path = app_data_target(L, 1, data_dir);
+  const std::string new_path = app_data_target(L, 2, data_dir);
+  // FatFs 不检查目录移入自身子树的情况，例如 cache -> cache/sub。
+  const bool into_self = new_path.size() > old_path.size() && new_path[old_path.size()] == '/' &&
+                         strncasecmp(old_path.c_str(), new_path.c_str(), old_path.size()) == 0;
+  const bool valid = !old_path.empty() && !new_path.empty() && !into_self;
+  lua_pushboolean(L, valid && std::rename(old_path.c_str(), new_path.c_str()) == 0);
+  return 1;
+}
+
 // 私有目录所在卷的剩余字节数。卷不可用（SD 没挂载、上下文缺失）时返回 nil：
 // 返回 0 会让“空间未知”和“已经写满”变成同一个结果，调用方无法区分。
 int l_app_free_space(lua_State *L) {
@@ -228,8 +268,9 @@ void set_app_context(lua_State *L, const std::string &script_path) {
   if (starts_with(script_path, APP_ROOT_PREFIX)) {
     std::string relative = script_path.substr(strlen(APP_ROOT_PREFIX));
     size_t slash = relative.find('/');
-    if (slash != std::string::npos && slash > 0) {
-      package_name = relative.substr(0, slash);
+    const std::string candidate = relative.substr(0, slash);
+    if (slash != std::string::npos && !candidate.empty() && normalize_relative_path(candidate) == candidate) {
+      package_name = candidate;
       app_dir = std::string(APP_ROOT_PREFIX) + package_name;
       data_dir = std::string(DATA_ROOT) + "/" + package_name + "/data";
     }
@@ -263,6 +304,10 @@ void register_app_api(lua_State *L, const std::string &script_path) {
   lua_setfield(L, -2, "data_path");
   lua_pushcfunction(L, l_app_mkdir);
   lua_setfield(L, -2, "mkdir");
+  lua_pushcfunction(L, l_app_remove);
+  lua_setfield(L, -2, "remove");
+  lua_pushcfunction(L, l_app_rename);
+  lua_setfield(L, -2, "rename");
   lua_pushcfunction(L, l_app_free_space);
   lua_setfield(L, -2, "free_space");
   lua_setglobal(L, "app");

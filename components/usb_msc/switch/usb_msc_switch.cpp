@@ -11,6 +11,7 @@
 // The host stack has to be stopped before a device stack can own the OTG PHY.
 #include "esphome/components/usb_host/usb_host.h"
 #include "tinyusb.h"
+#include "tinyusb_default_config.h"
 #include "tusb.h"
 #include "tinyusb_msc.h"
 #endif
@@ -196,10 +197,8 @@ bool UsbMscSwitch::enter_msc_() {
   char mac[MAC_ADDRESS_BUFFER_SIZE];
   get_mac_address_into_buffer(mac);
   snprintf(SERIAL_NUMBER, sizeof(SERIAL_NUMBER), "%s", mac);
-  tinyusb_config_t tusb_config{};
-  // 内部全速 PHY：phy 配置保持零值（skip_setup=false / self_powered=false），
-  // 等价旧 API 的 external_phy=false；PM 锁仍由本组件自己管理（pm_lock_enable=false）。
-  tusb_config.port = TINYUSB_PORT_FULL_SPEED_0;
+  // esp_tinyusb 3.x 拒绝栈大小或优先级为 0 的任务。S3 默认使用内部全速 PHY，PM 锁由本组件管理。
+  tinyusb_config_t tusb_config = TINYUSB_DEFAULT_CONFIG();
   tusb_config.descriptor.device = &DEVICE_DESCRIPTOR;
   tusb_config.descriptor.string = STRING_DESCRIPTORS;
   tusb_config.descriptor.string_count = STRING_DESCRIPTOR_COUNT;

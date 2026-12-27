@@ -178,7 +178,13 @@ local sys = require("sys")
 - `app.data_dir() -> string|nil`：确保数据目录存在。
 - `app.data_path(relative_path) -> string|nil`：返回私有数据路径。拒绝绝对路径和 `..`。
 - `app.mkdir([relative_path]) -> boolean`：创建私有数据目录或其子目录。
+- `app.remove(relative_path) -> boolean`：删除文件或空目录，不递归删除。
+- `app.rename(old_path, new_path) -> boolean`：重命名或移动文件、目录。目标父目录须已存在，SD 卡上的同名目标不会被覆盖。
 - `app.free_space() -> number|nil`：返回私有目录所在卷（SD 卡）的剩余字节数，查询失败返回 `nil`。
+
+`app.remove` 和 `app.rename` 的所有路径都相对于当前应用的 `/sdcard/var/opt/<app_id>/data/`。直接传 `"cache/book.txt"`，不要传 `app.data_path()` 返回的绝对路径。成功返回 `true`，缺少应用上下文、路径无效或文件操作失败时返回 `false`。读卡器模式下与 `fs` 一样抛出存储不可用错误。
+
+私有路径接口将反斜杠视为分隔符，忽略重复分隔符和单独的 `.` 段。拒绝绝对路径、`..` 段、冒号、控制字符（含 NUL）以及以点或空格结尾的名称。删除和重命名还会拒绝过长路径及指向私有根目录本身的路径。
 
 `app.free_space()` 是整卷剩余空间，不是应用配额（应用没有配额）。值超过 2 GiB 时
 会以浮点数返回（Lua 在 `LUA_32BITS` 下整数只有 32 位），只适合做量级判断。

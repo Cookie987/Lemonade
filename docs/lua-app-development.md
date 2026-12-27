@@ -246,7 +246,16 @@ sys.run()
 /sdcard/var/opt/<app_id>/data
 ```
 
-可通过 `app.data_path("file.txt")` 获取应用私有路径，`app.free_space()` 查询私有目录所在卷的剩余字节数（SD 卡不可用时返回 `nil`）。简单键值存储使用 `fskv`，底层文件为：
+可通过 `app.data_path("file.txt")` 获取应用私有路径，`app.free_space()` 查询私有目录所在卷的剩余字节数（SD 卡不可用时返回 `nil`）。
+
+删除和重命名直接传私有目录内的相对路径。先关闭文件，再调用这两个接口。重命名不会创建目标父目录或覆盖已有目标，删除目录时要求目录为空。
+
+```lua
+local moved = app.rename("cache/book.tmp", "cache/book.txt")
+local removed = app.remove("cache/expired.txt")
+```
+
+简单键值存储使用 `fskv`，底层文件为：
 
 ```text
 /sdcard/var/opt/<app_id>/fskv.json
