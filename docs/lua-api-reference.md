@@ -1,6 +1,6 @@
 # Lua 运行时 API 参考
 
-本文档按当前 `components/lua_runtime/` 实现整理。除受限制的 Lua 标准库（见下面的「Lua 标准库与沙箱」）外，运行时会注入全局对象：`log`、`rtos`、`esp`、`lemonade`、`app`、`switch`、`rtttl`、`lvgl`、`ui`、`fskv`，并注册 `json`、`http` 模块。
+本文档按当前 `components/lua_runtime/` 实现整理。除受限制的 Lua 标准库（见下面的「Lua 标准库与沙箱」）外，运行时会注入全局对象：`log`、`rtos`、`esp`、`lemonade`、`app`、`switch`、`rtttl`、`audio`（仅 T_3.2）、`lvgl`、`ui`、`fskv`，并注册 `json`、`http` 模块。
 
 ## Lua 标准库与沙箱
 
@@ -303,6 +303,36 @@ end)
 - `rtttl.is_playing(player_name) -> boolean`
 
 找不到播放器时会抛出 Lua 错误。
+
+## `audio`
+
+仅 T_3.2（`lemonade_tc32`）具备音频硬件，其他机型上 `audio` 为 `nil`。接口由 Lemonade 的 `components/audio_player/` 提供，C++ 侧也可以直接调用 `audio_player::AudioPlayer`（`id(audio_player32)` 或 `audio_player::get_audio_player()`）。
+
+播放运行在独立的常驻任务里，不使用 Lua 任务轮询，因此应用切到后台挂起后播放可以继续；应用停止时运行时会自动停止并释放属于它的播放资源。`play` 的路径可以是 SD 卡本地文件（`/sdcard/...` 或 `file:///...`），也可以是 HTTP(S) URL。支持 MP3、WAV、FLAC、Ogg Vorbis 和 Ogg Opus，输出固定为 48 kHz / 16-bit。
+
+音频缓冲（ring buffer、transfer buffer、重采样器、I2S speaker、Sonic 时间拉伸）共用 512KB PSRAM 预算；PSRAM 不足时播放启动或切换模式会失败，不会回退到内部 SRAM。解码器状态固定放在 PSRAM 并按编解码器预留额度（Vorbis 码本表为性能保留在内部 RAM）；Opus 首次播放后其 120KB 伪栈常驻 PSRAM，仍计入预算。
+
+- `audio.play(uri[, options]) -> boolean`：开始播放并替换当前播放。`options` 可选字段：`volume`/`gain`（主音量之前的播放增益，0~2）、`speed`（倍速，0.25~4）、`preserve_pitch`（保持音调，默认 `false`）、`master_volume`（全局主音量，0~1）。`preserve_pitch` 为 `true` 时倍速范围限制为 0.5~2；为 `false` 时倍速会同时改变音高。低电量限制开启且电量低于 10% 时返回 `false`。
+- `audio.pause()` / `audio.resume()` / `audio.stop()`
+- `audio.get_state() -> "IDLE"|"PLAYING"|"PAUSED"|"ERROR"`，别名 `audio.state()`
+- `audio.is_playing() -> boolean`（仅 PLAYING）
+- `audio.is_active() -> boolean`（PLAYING 或 PAUSED）
+- `audio.volume_set(v)` / `audio.gain_set(v)`：设置当前播放的 pre-master 增益，`audio.volume_get()` / `audio.gain_get()` 读取；范围 0~2。
+- `audio.master_volume_set(v)` / `audio.master_volume_get()`：全局主音量（ES8311 硬件音量），范围 0~1，会保存到 preferences。
+- `audio.speed_set(v[, preserve_pitch])` / `audio.speed_get()`：倍速，0.25~4；`preserve_pitch` 默认 `false`，此时倍速改变会同时改变音高；传入 `true` 时范围限制为 0.5~2，并使用 Sonic 时间拉伸保持音调不变。`audio.preserve_pitch_set(boolean)` / `audio.preserve_pitch_get()` 单独读写当前音调保持模式（开启时会把当前倍速限制到 0.5~2）。
+- `audio.uri()` / `audio.last_url()`：最近一次播放的 URI。
+- `audio.is_suspended() -> boolean`：ES8311 是否处于省电休眠。
+
+```lua
+if audio then
+    audio.master_volume_set(0.6)
+    audio.play("/sdcard/Music/song.mp3", { speed = 1.25, preserve_pitch = true, volume = 0.8 })
+    audio.pause()
+    audio.resume()
+end
+```
+
+主音量也可在「设置 → 声音 → 音频主音量」中调整。开发者选项里的「允许息屏/低电量播放」仅本次运行有效、不保存；关闭该限制时，息屏且无播放或电量低于 10% 会通过 I2C 休眠 ES8311，电量高于 15% 后恢复。
 
 ## `ui`
 

@@ -570,6 +570,7 @@ script:
           if (active == id(system_setting_power_page)->obj ||
               active == id(system_setting_display_page)->obj ||
               active == id(system_setting_sound_page)->obj ||
+              active == id(system_setting_developer_page)->obj ||
               active == id(system_setting_network_page)->obj ||
               active == id(system_setting_system_page)->obj ||
               active == id(system_setting_bottle_ocean_page)->obj ||

@@ -1977,6 +1977,7 @@ bool LuaRuntime::run_file(const std::string &path) {
     ESP_LOGE(TAG, "Lua load error: %s", error_message.c_str());
     cleanup_lvgl_api(L);
     lua_http_cancel_owner(L, path);
+    lua_audio_stop_owner(path);
     lua_close(L);
     unregister_ctx(path);
     rtos_cleanup(ctx);
@@ -2001,6 +2002,7 @@ bool LuaRuntime::run_file(const std::string &path) {
     }
     cleanup_lvgl_api(L);
     lua_http_cancel_owner(L, path);
+    lua_audio_stop_owner(path);
     lua_close(L);
     unregister_ctx(path);
     rtos_cleanup(ctx);
@@ -2012,6 +2014,7 @@ bool LuaRuntime::run_file(const std::string &path) {
 
   cleanup_lvgl_api(L);
   lua_http_cancel_owner(L, path);
+  lua_audio_stop_owner(path);
   lua_close(L);
   unregister_ctx(path);
   rtos_cleanup(ctx);
@@ -2110,5 +2113,4 @@ extern "C" int lua_runtime_abort_pending(struct lua_State *L) {
   return esphome::lua_runtime::lua_stop_pending(L) ? 1 : 0;
 #endif
 }
-
 

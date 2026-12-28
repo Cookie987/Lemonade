@@ -34,3 +34,5 @@ packages:
   - !include packages/touch-firmware.yaml
   # 板级硬件：T / T_3.2 只有这一行不同
   - !include packages/s3_touch_3.2/hardware.yaml
+  - !include packages/s3_touch_3.2/audio_hardware.yaml
+  - !include packages/s3_touch_3.2/audio_feature.yaml

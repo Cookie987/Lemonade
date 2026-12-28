@@ -4,13 +4,14 @@ local lv = lvgl
 local page = lv.app_page()
 if not page then return end
 
-local PLAYER = "media_player32"
 local MUSIC_DIR = "/sdcard/Music"
 local MAX_SCAN_DEPTH = 8
 local EXTENSIONS = {
     mp3 = true,
     wav = true,
     flac = true,
+    ogg = true,
+    opus = true,
 }
 
 local THEME = {
@@ -342,21 +343,21 @@ local function load_tracks()
         local fskv_ok, value = safe_call(fskv.get, "last_track")
         if fskv_ok then last = value end
     end
-    if not last and media_player and media_player.last_url then
-        local last_ok, last_value = safe_call(media_player.last_url, PLAYER)
+    if not last and audio and audio.last_url then
+        local last_ok, last_value = safe_call(audio.last_url)
         if last_ok then last = last_value end
     end
     local found = last and find_track(last)
     if found then current_index = found end
-    if media_player and media_player.volume_set then
-        safe_call(media_player.volume_set, PLAYER, volume)
+    if audio and audio.volume_set then
+        safe_call(audio.volume_set, volume)
     end
     return true
 end
 
 local function get_player_state()
-    if media_player and media_player.get_state then
-        local ok, value = safe_call(media_player.get_state, PLAYER)
+    if audio and audio.get_state then
+        local ok, value = safe_call(audio.get_state)
         if ok and value then return value end
     end
     return "UNKNOWN"
@@ -367,8 +368,8 @@ local function get_last_url()
         local fskv_ok, value = safe_call(fskv.get, "last_track")
         if fskv_ok and value then return value end
     end
-    if media_player and media_player.last_url then
-        local ok, value = safe_call(media_player.last_url, PLAYER)
+    if audio and audio.last_url then
+        local ok, value = safe_call(audio.last_url)
         if ok then return value end
     end
     return nil
@@ -397,8 +398,8 @@ local function update_playing_labels()
     if not refs.title_label then return end
     local track = tracks[current_index]
     local state = get_player_state()
-    if media_player and media_player.get_volume then
-        local ok, value = safe_call(media_player.get_volume, PLAYER)
+    if audio and audio.volume_get then
+        local ok, value = safe_call(audio.volume_get)
         local numeric = tonumber(value)
         if ok and numeric then volume = numeric end
     end
@@ -439,24 +440,24 @@ local function play_index(index)
     if index > #tracks then index = 1 end
     current_index = index
     local track = tracks[current_index]
-    if media_player and media_player.play then
-        safe_call(media_player.play, PLAYER, track.path)
+    if audio and audio.play then
+        safe_call(audio.play, track.path)
         persist_last_track(track.path)
     end
     update_playing_labels()
 end
 
 local function change_volume(delta)
-    if media_player and media_player.get_volume then
-        local ok, value = safe_call(media_player.get_volume, PLAYER)
+    if audio and audio.volume_get then
+        local ok, value = safe_call(audio.volume_get)
         local numeric = tonumber(value)
         if ok and numeric then volume = numeric end
     end
     volume = volume + delta
     if volume < 0 then volume = 0 end
     if volume > 1 then volume = 1 end
-    if media_player and media_player.volume_set then
-        safe_call(media_player.volume_set, PLAYER, volume)
+    if audio and audio.volume_set then
+        safe_call(audio.volume_set, volume)
     end
     persist_volume()
     update_playing_labels()
@@ -465,12 +466,11 @@ end
 local function toggle_pause()
     local state = get_player_state()
     if state == "PAUSED" then
-        if media_player and media_player.play then
-            local last = get_last_url()
-            if last then safe_call(media_player.play, PLAYER, last) end
+        if audio and audio.resume then
+            safe_call(audio.resume)
         end
     elseif state == "PLAYING" or state == "ANNOUNCING" then
-        if media_player and media_player.pause then safe_call(media_player.pause, PLAYER) end
+        if audio and audio.pause then safe_call(audio.pause) end
     else
         play_index(current_index)
     end
@@ -547,7 +547,7 @@ show_list = function()
 end
 
 show_player = function()
-    if not media_player then
+    if not audio then
         set_status("播放器接口不可用")
         return
     end
@@ -663,7 +663,7 @@ show_player = function()
 
     make_pill_button(bottom, "音量-", 62, 28, THEME.card_soft, THEME.text, function() change_volume(-0.1) end)
     make_pill_button(bottom, "停止", 62, 28, THEME.card_soft, THEME.text, function()
-        if media_player.stop then safe_call(media_player.stop, PLAYER) end
+        if audio and audio.stop then safe_call(audio.stop) end
         update_playing_labels()
     end)
     make_pill_button(bottom, "音量+", 62, 28, THEME.card_soft, THEME.text, function() change_volume(0.1) end)
@@ -675,17 +675,21 @@ show_player = function()
     end, 1000)
 end
 
-local ok, err = load_tracks()
-if ok then
-    local state = get_player_state()
-    local last = get_last_url()
-    if last and is_active_player_state(state) then
-        show_player()
-    else
-        show_list()
-    end
+if not audio then
+    set_status("音频接口不可用，请使用 T_3.2 固件")
 else
-    set_status(err)
+    local ok, err = load_tracks()
+    if ok then
+        local state = get_player_state()
+        local last = get_last_url()
+        if last and is_active_player_state(state) then
+            show_player()
+        else
+            show_list()
+        end
+    else
+        set_status(err)
+    end
 end
 
 while true do

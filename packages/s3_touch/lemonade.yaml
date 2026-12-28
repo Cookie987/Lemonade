@@ -350,6 +350,11 @@ globals:
     type: std::string
     restore_value: no
     initial_value: '""'
+  # 开发者选项：允许音频在息屏/低电量限制下继续使用。仅本次运行有效，不保存。
+  - id: developer_allow_audio_unrestricted
+    type: bool
+    restore_value: no
+    initial_value: 'false'
 
 # Enable logging
 logger:

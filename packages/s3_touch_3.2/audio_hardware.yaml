@@ -1,0 +1,50 @@
+# T_3.2 板载 ES8311 音频。
+# 输出统一为 48 kHz / 16-bit：文件先解码为原始 PCM，再按倍速重采样后送入 I2S。
+# ES8311 与 I2S 都固定在 48 kHz，避免播放不同采样率的文件时时钟错位。
+
+audio:
+  psram_only: true
+  codecs:
+    mp3:
+      buffer_memory: psram
+    wav: {}
+    flac:
+      buffer_memory: psram
+    vorbis: {}
+    opus:
+      state_memory: psram
+      pseudostack:
+        buffer_memory: psram
+        threadsafe: false
+
+i2s_audio:
+  - id: i2s_output
+    i2s_lrclk_pin: GPIO12
+    i2s_bclk_pin: GPIO5
+    i2s_mclk_pin: GPIO4
+
+audio_dac:
+  - platform: es8311
+    id: es8311_dac
+    sample_rate: 48000
+    bits_per_sample: 16bit
+
+speaker:
+  - platform: i2s_audio
+    id: speaker32
+    dac_type: external
+    # 按原理图：ES8311 的 DSDIN（DAC 数据输入）接 GPIO45。
+    # GPIO46 接的是 ASDOUT（ADC 输出），只播放时不需要。
+    i2s_dout_pin: GPIO45
+    sample_rate: 48000
+    bits_per_sample: 16bit
+    mclk_multiple: 256
+    buffer_duration: 200ms
+    # 播放会话交给 audio_player 统一启停；避免解码短暂落后时 I2S 自动停掉再重开。
+    timeout: never
+    audio_dac: es8311_dac
+
+audio_player:
+  id: audio_player32
+  speaker: speaker32
+  audio_dac: es8311_dac

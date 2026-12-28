@@ -1,0 +1,74 @@
+# T_3.2 专属音频界面与电源策略。只在有音频硬件的机型上引入。
+
+interval:
+  - interval: 1s
+    then:
+      - lambda: |-
+          id(audio_player32)->update_power_policy(
+              id(is_sleeping),
+              id(battery_soc),
+              id(developer_allow_audio_unrestricted));
+
+lvgl:
+  pages:
+    - id: !extend system_setting_sound_page
+      on_load:
+        - lambda: |-
+            int percent = (int) (id(audio_player32)->get_master_volume() * 100.0f + 0.5f);
+            lv_slider_set_value(id(slider_audio_master_volume), percent, LV_ANIM_OFF);
+            char buf[16];
+            snprintf(buf, sizeof(buf), "%d%%", percent);
+            lv_label_set_text(id(lbl_audio_master_volume_value), buf);
+      widgets:
+        - obj:
+            id: !extend sound_page_scroll
+            widgets:
+              - obj:
+                  id: obj_audio_master_volume_card
+                  x: 8
+                  y: 216
+                  width: 304
+                  height: 64
+                  styles: [setting_card]
+                  widgets:
+                    - label:
+                        styles: [setting_icon]
+                        align: LEFT_MID
+                        x: 12
+                        y: -12
+                        text: "\uF6A8"
+                    - label:
+                        styles: [setting_title]
+                        align: LEFT_MID
+                        x: 32
+                        y: -12
+                        text: "音频主音量"
+                    - label:
+                        id: lbl_audio_master_volume_value
+                        styles: [setting_value]
+                        align: RIGHT_MID
+                        x: -12
+                        y: -12
+                        width: 80
+                        text: "50%"
+                    - slider:
+                        id: slider_audio_master_volume
+                        x: 14
+                        y: 38
+                        width: 276
+                        height: 12
+                        min_value: 0
+                        max_value: 100
+                        value: 50
+                        on_release:
+                          - lambda: global_preferences->sync();
+                        on_change:
+                          then:
+                            - lambda: |-
+                                int percent = (int) (x + 0.5f);
+                                if (percent < 0) percent = 0;
+                                if (percent > 100) percent = 100;
+                                id(audio_player32)->set_master_volume(percent / 100.0f);
+                                char buf[16];
+                                snprintf(buf, sizeof(buf), "%d%%", percent);
+                                lv_label_set_text(id(lbl_audio_master_volume_value), buf);
