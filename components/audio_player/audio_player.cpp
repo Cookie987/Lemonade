@@ -20,7 +20,9 @@ namespace esphome::audio_player {
 static const char *const TAG = "audio_player";
 
 static constexpr size_t RAW_RING_BUFFER_SIZE = 48 * 1024;
-static constexpr size_t DECODED_RING_BUFFER_SIZE = 32 * 1024;
+// 64 KiB of decoded PCM holds ~341 ms of 48 kHz stereo 16-bit audio
+// (or ~683 ms mono), giving the decoder headroom while Sonic is running.
+static constexpr size_t DECODED_RING_BUFFER_SIZE = 64 * 1024;
 static constexpr size_t DECODER_TRANSFER_BUFFER_SIZE = 8 * 1024;
 static constexpr size_t RESAMPLER_TRANSFER_BUFFER_SIZE = 8 * 1024;
 static constexpr size_t RESAMPLER_OUTPUT_RING_BUFFER_SIZE = 8 * 1024;
