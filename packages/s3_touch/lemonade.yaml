@@ -133,7 +133,7 @@ esphome:
             lv_slider_set_value(id(backlight_slider), b * 100.0, LV_ANIM_ON);
         - if:
             condition:
-              lambda: 'return id(buzzer_switch).state && id(buzzer_startup_switch).state;'
+              lambda: 'return id(buzzer_switch).state;'
             then:
               - rtttl.play: "DJIStartup:d=16,o=6,b=60:c,d,g"
         - lambda: |
@@ -600,21 +600,13 @@ switch:
     id: buzzer_switch
     widget: switch_buzzer
     restore_mode: RESTORE_DEFAULT_OFF
-
-  - platform: lvgl
-    id: buzzer_startup_switch
-    widget: switch_buzzer_startup
-    restore_mode: RESTORE_DEFAULT_ON
-
-  - platform: lvgl
-    id: buzzer_notification_switch
-    widget: switch_buzzer_notification
-    restore_mode: RESTORE_DEFAULT_ON
-
-  - platform: lvgl
-    id: buzzer_alarm_switch
-    widget: switch_buzzer_alarm
-    restore_mode: RESTORE_DEFAULT_ON
+    # 兼容旧 ID：这个总开关现在在 UI 上叫“扬声器”，沿用旧 ID 以保留用户设置。
+    on_turn_on:
+      then:
+        - script.execute: speaker_power_apply
+    on_turn_off:
+      then:
+        - script.execute: speaker_power_apply
 
   - platform: lvgl
     id: invert_color_switch

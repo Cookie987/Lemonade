@@ -1,4 +1,10 @@
 script:
+  # 扬声器总开关的状态变化扩展点；T_3.2 在 audio_feature.yaml 中接入
+  # audio_player/ES8311，其余机型保持空操作。
+  - id: speaker_power_apply
+    then:
+      - lambda: '/* no audio hardware on this board */'
+
   - id: halt
     then:
       - lvgl.widget.show: boot_screen

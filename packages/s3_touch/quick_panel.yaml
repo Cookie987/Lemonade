@@ -1,0 +1,251 @@
+# 快捷面板：长按功能 Home 键（GPIO0 / boot，≥0.8 秒）从状态栏下方展开。
+# T 只有亮度滑条；T_3.2 还会显示音量滑条和扬声器开关（audio_player）。
+# 原理图里名为 home 的 GPIO39 是电源/ACC 键，它的短按睡眠和长按电源菜单行为保持不变。
+
+esphome:
+  on_boot:
+    - priority: -100
+      then:
+        - lambda: |-
+            #ifndef USE_AUDIO_PLAYER
+            // 没有音频硬件的机型（T）隐藏音量行，并把面板缩回单行高度。
+            lv_obj_add_flag(id(quick_panel_volume_row), LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_height(id(quick_panel), 56);
+            #endif
+
+lvgl:
+  style_definitions:
+    - id: quick_panel_bg
+      bg_color: 0xffffff
+      bg_opa: COVER
+      border_width: 1
+      border_color: 0xe7e9ec
+      radius: 14
+      pad_all: 0
+      clip_corner: true
+    - id: quick_panel_title
+      text_color: 0x1f1f1f
+      text_font: chinese_font14
+    - id: quick_panel_value
+      text_color: 0x8a9099
+      text_font: chinese_font14
+      text_align: RIGHT
+    - id: quick_panel_icon
+      text_color: 0x7a828c
+      text_font: chinese_font14
+    - id: quick_panel_switch
+      width: 44
+      height: 24
+
+  top_layer:
+    widgets:
+      - obj:
+          id: quick_panel
+          x: 8
+          y: 26
+          width: 304
+          height: 122
+          hidden: true
+          styles: [quick_panel_bg]
+          scrollable: false
+          shadow_width: 16
+          shadow_color: 0x000000
+          shadow_opa: 18%
+          shadow_offset_y: 4
+          widgets:
+            - obj:
+                x: 0
+                y: 0
+                width: 304
+                height: 56
+                bg_opa: TRANSP
+                border_width: 1
+                border_side: BOTTOM
+                border_color: 0xeef0f3
+                radius: 0
+                pad_all: 0
+                scrollable: false
+                widgets:
+                  - label:
+                      align: TOP_LEFT
+                      x: 14
+                      y: 9
+                      styles: [quick_panel_icon]
+                      text: "\uF53F"
+                  - label:
+                      align: TOP_LEFT
+                      x: 36
+                      y: 9
+                      styles: [quick_panel_title]
+                      text: "亮度"
+                  - label:
+                      id: lbl_quick_brightness_value
+                      align: TOP_RIGHT
+                      x: -14
+                      y: 9
+                      width: 60
+                      styles: [quick_panel_value]
+                      text: "100%"
+                  - slider:
+                      id: quick_brightness_slider
+                      x: 20
+                      y: 36
+                      width: 264
+                      height: 12
+                      min_value: 10
+                      max_value: 100
+                      value: 100
+                      on_change:
+                        then:
+                          - lambda: |-
+                              int percent = (int) (lv_slider_get_value(id(quick_brightness_slider)) + 0.5f);
+                              if (percent < 10) percent = 10;
+                              if (percent > 100) percent = 100;
+                              char buf[8];
+                              snprintf(buf, sizeof(buf), "%d%%", percent);
+                              lv_label_set_text(id(lbl_quick_brightness_value), buf);
+                          - light.turn_on:
+                              id: backlight
+                              brightness: !lambda 'return lv_slider_get_value(id(quick_brightness_slider)) / 100.0;'
+                          - script.execute: quick_panel_timer
+                      on_release:
+                        - lambda: global_preferences->sync();
+
+            - obj:
+                id: quick_panel_volume_row
+                x: 0
+                y: 56
+                width: 304
+                height: 56
+                hidden: true
+                bg_opa: TRANSP
+                border_width: 0
+                radius: 0
+                pad_all: 0
+                scrollable: false
+                widgets:
+                  - label:
+                      align: TOP_LEFT
+                      x: 14
+                      y: 9
+                      styles: [quick_panel_icon]
+                      text: "\uF6A8"
+                  - label:
+                      align: TOP_LEFT
+                      x: 36
+                      y: 9
+                      styles: [quick_panel_title]
+                      text: "音量"
+                  - label:
+                      id: lbl_quick_volume_value
+                      align: TOP_RIGHT
+                      x: -14
+                      y: 9
+                      width: 60
+                      styles: [quick_panel_value]
+                      text: "50%"
+                  - switch:
+                      id: switch_quick_speaker
+                      styles: [quick_panel_switch]
+                      x: 20
+                      y: 31
+                      on_value:
+                        then:
+                          - lambda: |-
+                              const bool on = lv_obj_has_state(id(switch_quick_speaker), LV_STATE_CHECKED);
+                              if (on != id(buzzer_switch).state) {
+                                if (on) {
+                                  id(buzzer_switch).turn_on();
+                                } else {
+                                  id(buzzer_switch).turn_off();
+                                }
+                              }
+                          - script.execute: quick_panel_timer
+                  - slider:
+                      id: quick_volume_slider
+                      x: 74
+                      y: 36
+                      width: 216
+                      height: 12
+                      min_value: 0
+                      max_value: 100
+                      value: 50
+                      on_change:
+                        then:
+                          - script.execute: quick_volume_apply
+                          - script.execute: quick_panel_timer
+                      on_release:
+                        - lambda: global_preferences->sync();
+
+script:
+  # 快捷音量相关扩展点：T_3.2 在 audio_feature.yaml 中接入 audio_player，
+  # 没有音频硬件的 T 保持空操作。
+  - id: quick_volume_apply
+    then:
+      - lambda: '/* no audio hardware on this board */'
+
+  - id: quick_panel_audio_sync
+    then:
+      - lambda: '/* no audio hardware on this board */'
+
+  # 长按 Home：面板未打开时打开，已打开时只关闭面板。
+  - id: quick_panel_home_long_toggle
+    then:
+      - if:
+          condition:
+            lambda: 'return !lv_obj_is_hidden(id(quick_panel));'
+          then:
+            - script.execute: quick_panel_close
+          else:
+            - script.execute: quick_panel_open
+
+  - id: quick_panel_timer
+    mode: restart
+    then:
+      - delay: 4s
+      - lvgl.widget.hide: quick_panel
+
+  - id: quick_panel_close
+    mode: restart
+    then:
+      - script.stop: quick_panel_timer
+      - lvgl.widget.hide: quick_panel
+
+  - id: quick_panel_refresh
+    then:
+      - lambda: |-
+          float brightness = id(backlight).current_values.get_brightness();
+          int percent = (int) (brightness * 100.0f + 0.5f);
+          if (percent < 10) percent = 10;
+          if (percent > 100) percent = 100;
+          lv_slider_set_value(id(quick_brightness_slider), percent, LV_ANIM_OFF);
+          char buf[8];
+          snprintf(buf, sizeof(buf), "%d%%", percent);
+          lv_label_set_text(id(lbl_quick_brightness_value), buf);
+      - script.execute: quick_panel_audio_sync
+
+  - id: quick_panel_open
+    mode: restart
+    then:
+      - lambda: |-
+          if (esphome::lua_runtime::cancel_app_page_launch()) id(statusbar_immersive)->execute();
+      - script.execute: security_register_activity
+      - script.execute: power_menu_close
+      - if:
+          condition:
+            lambda: 'return id(is_sleeping);'
+          then:
+            - script.execute: wakeup_script
+            - delay: 250ms
+      - lvgl.widget.show: quick_panel
+      - script.execute: quick_panel_refresh
+      - script.execute: quick_panel_timer
+
+  # 进入电源菜单或睡眠时收起快捷面板，避免两个顶层浮层叠在一起。
+  - id: !extend power_menu_open
+    then:
+      - script.execute: quick_panel_close
+
+  - id: !extend sleep_button
+    then:
+      - script.execute: quick_panel_close

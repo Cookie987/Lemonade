@@ -44,6 +44,12 @@ class AudioPlayer : public Component {
   void set_master_volume(float volume);
   float get_master_volume() const { return this->master_volume_.load(); }
 
+  /// Master speaker enable switch. When disabled, playback and master-volume
+  /// changes are refused, the current session is stopped, and the audio codec
+  /// is suspended (even when the screen is on).
+  void set_speaker_enabled(bool enabled);
+  bool get_speaker_enabled() const { return this->speaker_enabled_.load(); }
+
   /// Playback speed multiplier. In normal mode the range is [0.25, 4.0] and the
   /// pitch follows the speed. With `preserve_pitch` the range is limited to
   /// [0.5, 2.0] and Sonic time-stretches the PCM so the pitch stays unchanged.
@@ -98,6 +104,7 @@ class AudioPlayer : public Component {
   std::atomic<bool> active_{false};
   std::atomic<bool> stop_requested_{false};
   std::atomic<bool> pause_requested_{false};
+  std::atomic<bool> speaker_enabled_{true};
   std::atomic<float> master_volume_{0.5f};
   std::atomic<float> speed_{1.0f};
   std::atomic<bool> preserve_pitch_{false};

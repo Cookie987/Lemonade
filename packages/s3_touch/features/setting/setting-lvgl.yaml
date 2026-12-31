@@ -954,13 +954,6 @@ lvgl:
             title: "声音"
             back: true
             action: 0
-        - if:
-            condition:
-              lambda: 'return id(buzzer_switch).state;'
-            then:
-              - lvgl.widget.enable: [switch_buzzer_startup, switch_buzzer_notification, switch_buzzer_alarm]
-            else:
-              - lvgl.widget.disable: [switch_buzzer_startup, switch_buzzer_notification, switch_buzzer_alarm]
       widgets:
         - obj:
             x: 0
@@ -978,7 +971,8 @@ lvgl:
             border_width: 0
             bg_opa: TRANSP
             scroll_dir: VER
-            scrollbar_mode: "ON"
+            scrollbar_mode: "OFF"
+            scrollable: false
             widgets:
               - obj:
                   x: 8
@@ -996,7 +990,7 @@ lvgl:
                         styles: [setting_title]
                         align: LEFT_MID
                         x: 32
-                        text: "蜂鸣器"
+                        text: "扬声器"
                     - switch:
                         id: switch_buzzer
                         styles: [setting_switch]
@@ -1005,85 +999,6 @@ lvgl:
                         on_change:
                           then:
                             - lambda: global_preferences->sync();
-                            - if:
-                                condition:
-                                  lambda: 'return id(buzzer_switch).state;'
-                                then:
-                                  - lvgl.widget.enable: [switch_buzzer_startup, switch_buzzer_notification, switch_buzzer_alarm]
-                                else:
-                                  - lvgl.widget.disable: [switch_buzzer_startup, switch_buzzer_notification, switch_buzzer_alarm]
-              - obj:
-                  x: 8
-                  y: 56
-                  width: 304
-                  height: 132
-                  styles: [setting_card]
-                  widgets:
-                    - obj:
-                        styles: [setting_row]
-                        x: 0
-                        y: 0
-                        border_side: BOTTOM
-                        border_width: 1
-                        border_color: 0xedeff2
-                        widgets:
-                          - label:
-                              styles: [setting_title]
-                              align: LEFT_MID
-                              x: 14
-                              text: "开机音效"
-                          - switch:
-                              id: switch_buzzer_startup
-                              styles: [setting_switch]
-                              align: RIGHT_MID
-                              x: -12
-                              on_change:
-                                then:
-                                  - lambda: global_preferences->sync();
-                    - obj:
-                        styles: [setting_row]
-                        x: 0
-                        y: 44
-                        border_side: BOTTOM
-                        border_width: 1
-                        border_color: 0xedeff2
-                        widgets:
-                          - label:
-                              styles: [setting_title]
-                              align: LEFT_MID
-                              x: 14
-                              text: "通知音效"
-                          - switch:
-                              id: switch_buzzer_notification
-                              styles: [setting_switch]
-                              align: RIGHT_MID
-                              x: -12
-                              on_change:
-                                then:
-                                  - lambda: global_preferences->sync();
-                    - obj:
-                        styles: [setting_row]
-                        x: 0
-                        y: 88
-                        widgets:
-                          - label:
-                              styles: [setting_title]
-                              align: LEFT_MID
-                              x: 14
-                              text: "闹钟音效"
-                          - switch:
-                              id: switch_buzzer_alarm
-                              styles: [setting_switch]
-                              align: RIGHT_MID
-                              x: -12
-                              on_change:
-                                then:
-                                  - lambda: global_preferences->sync();
-              - label:
-                  styles: [setting_hint]
-                  x: 16
-                  y: 194
-                  text: "总开关关闭后，提示音将静音"
 
     # ════════════════════════════════════════════════════════════════════
     # 开发者选项（仅本次运行生效，不写入 preferences）

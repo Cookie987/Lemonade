@@ -126,27 +126,43 @@ binary_sensor:
           - script.execute: sleep_button
 
   - platform: gpio
-    pin: GPIO0
-    id: boot
+    pin:
+      number: GPIO0
+      mode: INPUT_PULLUP
+      inverted: true
+    id: boot  # 功能上的 Home 键：短按回主页，长按打开亮度/音量快捷面板
     filters:
       - settle: 20ms
-    on_press:
-      then:
-        - script.execute: wakeup_button
-        - if:
-            condition:
-              lambda: 'return id(security_is_locked);'
-            then:
-              - script.execute: security_render_lock_screen
-              - lvgl.page.show:
-                  id: page_lock_screen
-                  animation: FADE_IN
-                  time: 200ms
-            else:
-              - lvgl.page.show:
-                  id: page_main
-                  animation: FADE_IN
-                  time: 200ms
+    on_multi_click:
+      - timing:
+          - ON for at least 0.8s
+        then:
+          - script.execute: quick_panel_home_long_toggle
+      - timing:
+          - ON for at most 0.8s
+          - OFF for at least 0.1s
+        then:
+          - if:
+              condition:
+                lambda: 'return !lv_obj_is_hidden(id(quick_panel));'
+              then:
+                - script.execute: quick_panel_close
+              else:
+                - script.execute: wakeup_button
+                - if:
+                    condition:
+                      lambda: 'return id(security_is_locked);'
+                    then:
+                      - script.execute: security_render_lock_screen
+                      - lvgl.page.show:
+                          id: page_lock_screen
+                          animation: FADE_IN
+                          time: 200ms
+                    else:
+                      - lvgl.page.show:
+                          id: page_main
+                          animation: FADE_IN
+                          time: 200ms
 
   - platform: template
     id: charge

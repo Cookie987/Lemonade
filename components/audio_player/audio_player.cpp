@@ -155,6 +155,10 @@ void AudioPlayer::save_master_volume_() {
 }
 
 void AudioPlayer::set_master_volume(float volume) {
+  if (!this->speaker_enabled_.load()) {
+    ESP_LOGW(TAG, "Volume change ignored: speaker is off");
+    return;
+  }
   volume = clamp_volume(volume);
   if (std::fabs(volume - this->master_volume_.load()) < 0.001f) {
     return;
@@ -164,6 +168,19 @@ void AudioPlayer::set_master_volume(float volume) {
     this->speaker_->set_volume(volume);
   }
   this->save_master_volume_();
+}
+
+void AudioPlayer::set_speaker_enabled(bool enabled) {
+  if (this->speaker_enabled_.exchange(enabled) == enabled) {
+    return;
+  }
+  ESP_LOGI(TAG, "Speaker %s", enabled ? "enabled" : "disabled");
+  // During boot the LVGL switch can be restored before this component's setup
+  // finishes. The first check_power_() after the audio task exists will apply
+  // the state, and AudioPlayer::loop() also re-checks the policy.
+  if (this->task_handle_ != nullptr) {
+    this->check_power_();
+  }
 }
 
 void AudioPlayer::set_speed(float speed, bool preserve_pitch) {
@@ -284,6 +301,10 @@ bool AudioPlayer::play(const std::string &uri, const std::string &owner) {
   if (uri.empty() || this->is_failed()) {
     return false;
   }
+  if (!this->speaker_enabled_.load()) {
+    ESP_LOGW(TAG, "Playback refused: speaker is off");
+    return false;
+  }
   const bool restricted = !this->unrestricted_.load();
   if (restricted && this->low_battery_latched_.load()) {
     ESP_LOGW(TAG, "Playback refused: battery below 10%% and low-battery limit is enabled");
@@ -402,7 +423,8 @@ void AudioPlayer::check_power_() {
   const bool restricted = !this->unrestricted_.load();
   const bool low_battery = this->low_battery_latched_.load();
   const bool quiet = !this->is_active();
-  const bool sleep_required = restricted && (low_battery || (this->screen_off_.load() && quiet));
+  const bool speaker_off = !this->speaker_enabled_.load();
+  const bool sleep_required = speaker_off || (restricted && (low_battery || (this->screen_off_.load() && quiet)));
 
   if (sleep_required) {
     // A paused session no longer produces sound either; end it so the codec can

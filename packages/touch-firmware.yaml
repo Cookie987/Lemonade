@@ -33,6 +33,7 @@ packages:
   - !include s3_touch/statusbar.yaml
   - !include s3_touch/lvgl.yaml
   - !include s3_touch/script.yaml
+  - !include s3_touch/quick_panel.yaml
   - !include s3_touch/interval.yaml
   - !include resources.yaml
   - !include s3_touch/networks.yaml

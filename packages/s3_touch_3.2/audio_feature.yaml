@@ -1,24 +1,102 @@
 # T_3.2 专属音频界面与电源策略。只在有音频硬件的机型上引入。
 
+esphome:
+  on_boot:
+    - priority: -100
+      then:
+        # LVGL 开关恢复可能早于 audio_player setup，这里在启动完成后同步一次；
+        # 秒级 interval 也会持续兜底，避免启动早期状态不一致。
+        - lambda: id(audio_player32)->set_speaker_enabled(id(buzzer_switch).state);
+        - lambda: lv_obj_clear_flag(id(quick_panel_volume_row), LV_OBJ_FLAG_HIDDEN);
+        - script.execute: audio_ui_refresh
+        # LVGL 默认主题不会因为 DISABLED 状态自动把滑条染灰；给音量滑条补一套
+        # 本地 disabled 样式（轨道/进度/滑块），关闭扬声器时能明显看出不可调。
+        - lambda: |-
+            auto apply_disabled_style = [](lv_obj_t *slider) {
+              if (slider == nullptr) return;
+              lv_obj_set_style_bg_color(slider, lv_color_hex(0xe7e9ec), LV_PART_MAIN | LV_STATE_DISABLED);
+              lv_obj_set_style_bg_opa(slider, LV_OPA_COVER, LV_PART_MAIN | LV_STATE_DISABLED);
+              lv_obj_set_style_bg_color(slider, lv_color_hex(0xc7ccd3), LV_PART_INDICATOR | LV_STATE_DISABLED);
+              lv_obj_set_style_bg_opa(slider, LV_OPA_COVER, LV_PART_INDICATOR | LV_STATE_DISABLED);
+              lv_obj_set_style_bg_color(slider, lv_color_hex(0xf2f3f5), LV_PART_KNOB | LV_STATE_DISABLED);
+              lv_obj_set_style_bg_opa(slider, LV_OPA_COVER, LV_PART_KNOB | LV_STATE_DISABLED);
+              lv_obj_set_style_border_color(slider, lv_color_hex(0xc7ccd3), LV_PART_KNOB | LV_STATE_DISABLED);
+              lv_obj_set_style_border_width(slider, 2, LV_PART_KNOB | LV_STATE_DISABLED);
+            };
+            apply_disabled_style(id(slider_audio_master_volume));
+            apply_disabled_style(id(quick_volume_slider));
+
 interval:
   - interval: 1s
     then:
       - lambda: |-
+          id(audio_player32)->set_speaker_enabled(id(buzzer_switch).state);
           id(audio_player32)->update_power_policy(
               id(is_sleeping),
               id(battery_soc),
               id(developer_allow_audio_unrestricted));
+      - script.execute: audio_ui_refresh
+
+script:
+  - id: !extend speaker_power_apply
+    then:
+      - lambda: id(audio_player32)->set_speaker_enabled(id(buzzer_switch).state);
+      - script.execute: audio_ui_refresh
+
+  - id: !extend quick_volume_apply
+    then:
+      - lambda: |-
+          if (!id(audio_player32)->get_speaker_enabled()) return;
+          int percent = (int) (lv_slider_get_value(id(quick_volume_slider)) + 0.5f);
+          if (percent < 0) percent = 0;
+          if (percent > 100) percent = 100;
+          id(audio_player32)->set_master_volume(percent / 100.0f);
+          char buf[8];
+          snprintf(buf, sizeof(buf), "%d%%", percent);
+          lv_label_set_text(id(lbl_quick_volume_value), buf);
+
+  - id: !extend quick_panel_audio_sync
+    then:
+      - script.execute: audio_ui_refresh
+
+  - id: audio_ui_refresh
+    then:
+      - lambda: |-
+          const bool speaker_on = id(audio_player32)->get_speaker_enabled();
+          const int percent = (int) (id(audio_player32)->get_master_volume() * 100.0f + 0.5f);
+          char buf[8];
+          snprintf(buf, sizeof(buf), "%d%%", percent);
+
+          auto refresh = [&](lv_obj_t *slider, lv_obj_t *label) {
+            if (slider == nullptr || label == nullptr) return;
+            if (!speaker_on) {
+              lv_obj_add_state(slider, LV_STATE_DISABLED);
+              lv_label_set_text(label, "已关闭");
+              return;
+            }
+            lv_obj_clear_state(slider, LV_STATE_DISABLED);
+            if (!lv_obj_has_state(slider, LV_STATE_PRESSED)) {
+              lv_slider_set_value(slider, percent, LV_ANIM_OFF);
+            }
+            lv_label_set_text(label, buf);
+          };
+
+          refresh(id(slider_audio_master_volume), id(lbl_audio_master_volume_value));
+          refresh(id(quick_volume_slider), id(lbl_quick_volume_value));
+
+          if (id(switch_quick_speaker) != nullptr) {
+            if (speaker_on) {
+              lv_obj_add_state(id(switch_quick_speaker), LV_STATE_CHECKED);
+            } else {
+              lv_obj_clear_state(id(switch_quick_speaker), LV_STATE_CHECKED);
+            }
+          }
 
 lvgl:
   pages:
     - id: !extend system_setting_sound_page
       on_load:
-        - lambda: |-
-            int percent = (int) (id(audio_player32)->get_master_volume() * 100.0f + 0.5f);
-            lv_slider_set_value(id(slider_audio_master_volume), percent, LV_ANIM_OFF);
-            char buf[16];
-            snprintf(buf, sizeof(buf), "%d%%", percent);
-            lv_label_set_text(id(lbl_audio_master_volume_value), buf);
+        - script.execute: audio_ui_refresh
       widgets:
         - obj:
             id: !extend sound_page_scroll
@@ -26,7 +104,7 @@ lvgl:
               - obj:
                   id: obj_audio_master_volume_card
                   x: 8
-                  y: 216
+                  y: 56
                   width: 304
                   height: 64
                   styles: [setting_card]
@@ -42,7 +120,7 @@ lvgl:
                         align: LEFT_MID
                         x: 32
                         y: -12
-                        text: "音频主音量"
+                        text: "音量"
                     - label:
                         id: lbl_audio_master_volume_value
                         styles: [setting_value]
